@@ -1,0 +1,11 @@
+[PASS] G0 WEBGL_lose_context available
+[PASS] G1 lost: fatal shown, RAF stopped, no re-render — title='WEBGL CONTEXT LOST' pending=0 frames 4->4
+[PASS] G1b message mentions RETRY and LOWER QUALITY
+[PASS] G1c no uncaught errors so far — []
+[PASS] G2 restore: single reload, renders again, no fatal — pending=1 fatal=False
+[PASS] G3 RETRY reloads to healthy state
+[PASS] G4 LOWER QUALITY navigates to q=high — http://127.0.0.1:8791/?steps=60&nocine=&q=high
+[PASS] G4b lowered page renders
+[PASS] G5 no errors across WebGL tests — []
+---
+WEBGL: 9/9 passed

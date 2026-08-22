@@ -1,0 +1,20 @@
+PASS default_cine_on :: 
+PASS drag_breaks_cine :: 
+FAIL deck_hint_after_takeover :: 
+PASS key1_poster_flight :: 24.00 RS
+PASS key_c_cine :: 
+PASS params_panel_21 :: sliders=21
+PASS keys_ignored_in_input :: 
+PASS storage_saved :: 
+PASS storage_retained_after_reload :: 3.20
+PASS reset_restores :: val=2.75 stored=None
+PASS quality_cycle :: STANDARD->HIGH/320
+PASS hud_toggle :: 
+PASS sound_on_opus :: [{"src": "gargantua-intro.mp3", "paused": true, "vol": 1, "loop": false}, {"src": "gargantua-main.opus", "paused": false, "vol": 0.35, "loop": true}]
+PASS sound_off_pauses :: 
+PASS resize_no_errors :: 
+PASS reduced_motion_no_cine :: 
+PASS mobile_390_no_overlap :: {"tel": {"x": 12, "y": 758.046875, "w": 150.90625, "h": 71.953125}, "deck": {"x": 202, "y": 551, "w": 176, "h": 281}}
+FAIL touch_targets_40px :: small=3
+==== 16/18 PASS ====
+FAILED: ['deck_hint_after_takeover', 'touch_targets_40px']

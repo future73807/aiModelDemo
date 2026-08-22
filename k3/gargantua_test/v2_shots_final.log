@@ -1,0 +1,44 @@
+{"shot_poster_dbg6": {"ok": true, "errors": [], "secs": 114.3}}
+{"shot_close_cine": {"ok": true, "errors": [], "secs": 128.3}}
+{"shot_poster_cine": {"ok": true, "errors": [], "secs": 140.5}}
+{"shot_poster_dbg9": {"ok": true, "errors": [], "secs": 109.7}}
+{"shot_poster_dbg3": {"ok": true, "errors": [], "secs": 111.4}}
+{"shot_edge_std": {"ok": true, "errors": [], "secs": 103.0}}
+{"shot_polar_high": {"ok": true, "errors": [], "secs": 29.8}}
+ALL_SHOTS_OK {
+ "shot_poster_dbg6": {
+  "ok": true,
+  "errors": [],
+  "secs": 114.3
+ },
+ "shot_close_cine": {
+  "ok": true,
+  "errors": [],
+  "secs": 128.3
+ },
+ "shot_poster_cine": {
+  "ok": true,
+  "errors": [],
+  "secs": 140.5
+ },
+ "shot_poster_dbg9": {
+  "ok": true,
+  "errors": [],
+  "secs": 109.7
+ },
+ "shot_poster_dbg3": {
+  "ok": true,
+  "errors": [],
+  "secs": 111.4
+ },
+ "shot_edge_std": {
+  "ok": true,
+  "errors": [],
+  "secs": 103.0
+ },
+ "shot_polar_high": {
+  "ok": true,
+  "errors": [],
+  "secs": 29.8
+ }
+}

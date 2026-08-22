@@ -1,0 +1,1 @@
+[smoke] -> {"ok": false, "err": "Page.wait_for_function: Timeout 420000ms exceeded.", "errors": ["CONSOLE.ERROR: Failed to load resource: the server responded with a status of 404 (File not found)"], "failures": []}

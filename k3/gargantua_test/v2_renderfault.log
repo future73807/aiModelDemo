@@ -1,0 +1,7 @@
+[PASS] RF1 render throw -> RENDER FAULT overlay, RAF stopped, no re-render — title='RENDER FAULT' pending=0 frames 5->5
+[PASS] RF2 overlay mentions RETRY + LOWER QUALITY, not respammed
+[PASS] RF3 error contains cause, no uncaught pageerrors — errs=[]
+[PASS] RF4 smoke smoke_poster: SHOT_OK, zero errors — []
+[PASS] RF4 smoke smoke_dbg3: SHOT_OK, zero errors — []
+---
+RENDERFAULT: 5/5 passed

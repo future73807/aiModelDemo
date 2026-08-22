@@ -1,0 +1,5 @@
+[dbg2] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "120", "prof": "STANDARD"}, "errors": ["CONSOLE.ERROR: Failed to load resource: the server responded with a status of 404 (File not found)"], "failures": [], "status": {}}
+[dbg1] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "120", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[dbg3] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "120", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[dbg6] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "120", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[poster] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "120", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}

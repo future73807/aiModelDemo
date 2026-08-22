@@ -1,0 +1,8 @@
+[PASS] E2 debug=0: bloom strength swap has big effect (bloom ON) — mean|diff|=1.282
+[PASS] E2 debug=3: strength swap zero effect (bloom OFF) — mean|diff|=0.003
+[FAIL] E2 debug=6: strength swap zero effect (bloom OFF) — mean|diff|=3.797
+[PASS] E2 debug=9: strength swap zero effect (bloom OFF) — mean|diff|=0.005
+[PASS] E2b back to debug=0: bloom ON again and follows user strength — mean|diff|=1.003
+[PASS] E2c no errors — []
+---
+BLOOM2: 5/6 passed

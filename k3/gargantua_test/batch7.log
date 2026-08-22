@@ -1,0 +1,2 @@
+[final_cine_1920] -> {"ok": true, "hud": {"dist": "46.86 RS", "inc": "7.4°", "steps": "460", "prof": "CINEMATIC"}, "errors": ["CONSOLE.ERROR: Failed to load resource: the server responded with a status of 404 (File not found)"], "failures": [], "status": {}}
+[final_edge_1920] -> {"ok": true, "hud": {"dist": "26.00 RS", "inc": "6.0°", "steps": "460", "prof": "CINEMATIC"}, "errors": [], "failures": [], "status": {}}

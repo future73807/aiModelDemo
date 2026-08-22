@@ -1,0 +1,14 @@
+[PASS] F1 sting plays after sound ON at intro — introPaused=False mainPaused=True
+[PASS] F1b sting ended -> main loop playing — mainCt=0.30
+[PASS] F1c main starts at sane cine-aligned position — mainCt=0.30
+[PASS] F1d volume ramps toward 0.85 — vol=0.85
+[PASS] F2 sting branch aligns main to cineTime~120 (not 7.03) — mainCt=125.82
+[PASS] F3 exiting cine does not force-jump music — 128.00 -> 130.60
+[PASS] F3b re-entering cine realigns music to cineTime — 130.60 -> 123.62
+[PASS] F4 OFF pauses both, button state correct — 🔇 SOUND: OFF
+[PASS] F4b ON resumes main only, realigned to cine window — mainCt=122.07
+[PASS] F4c repeated OFF/ON: still one main playing, no dup instances
+[PASS] F5 blocked play: ON -> ⚠ BLOCKED -> OFF, aria false, both paused — log=['🔊 SOUND: ON', '⚠ SOUND: BLOCKED', '🔇 SOUND: OFF']
+[PASS] F6 no pageerrors / unhandled rejections across audio tests — []
+---
+AUDIO: 12/12 passed

@@ -1,0 +1,24 @@
+[PASS] T0 boot: ready, no fatal, no console/page errors — fatal=False errs=[]
+[PASS] T0b steady-state single RAF — pending=1
+[PASS] T0c not a black screen — mean lum=29.61
+[PASS] T1 URL 320/6 overrides stored 500/2 — hud=320 steps=320 debug=6
+[PASS] T1b override values not persisted (old stored kept), manual field persisted — steps=500 debug=2 diskBright=1.5
+[PASS] T2 RESET keeps URL 320/6 — steps=320 debug=6 hud=320
+[PASS] T2b RESET cleared storage
+[PASS] T3 manual steps=300 now persisted, debug override not written — steps=300 debug_absent=True
+[PASS] T3b HUD follows manual steps — hud=300
+[PASS] T3c reload: manual 300 kept, debug back to default 0 — steps=300 debug=0
+[PASS] T3z no errors in T1-T3 — []
+[PASS] T4 RESET restores all 21 defaults (standard: steps=200, debug=0) — mismatches={}
+[PASS] T4b HUD steps=200
+[PASS] T5 tier cycle steps+DPR — [('CINEMATIC', '60', 960), ('STANDARD', '200', 480), ('HIGH', '320', 720)]
+[PASS] T5b no errors — []
+[PASS] T6 boot in cinematic — {'mode': 'CINEMATIC SEQUENCE', 'cine': True, 'cineAria': 'true', 'orbit': False, 'orbitAria': 'false'}
+[PASS] T6 orbit click in cine -> breaks cine + orbiting — {'mode': 'NAVIGATION', 'cine': False, 'cineAria': 'false', 'orbit': True, 'orbitAria': 'true'}
+[PASS] T6 re-enter cine forces autoRotate off — {'mode': 'CINEMATIC SEQUENCE', 'cine': True, 'cineAria': 'true', 'orbit': False, 'orbitAria': 'false'}
+[PASS] T6 orbit click again breaks cine again — {'mode': 'NAVIGATION', 'cine': False, 'cineAria': 'false', 'orbit': True, 'orbitAria': 'true'}
+[PASS] T7 hide stops RAF, show resumes exactly one — pending 1->0->1->1
+[PASS] T7b no errors in T6-T7 — []
+[PASS] T8 shot done: background/foreground never restarts RAF — pending 0->0 title=SHOT_OK errs=[]
+---
+LOGIC: 22/22 passed

@@ -1,0 +1,8 @@
+[dbg4] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "200", "prof": "STANDARD"}, "errors": ["CONSOLE.ERROR: Failed to load resource: the server responded with a status of 404 (File not found)"], "failures": [], "status": {}}
+[dbg5] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "200", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[dbg7] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "200", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[dbg8] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "200", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[dbg9] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "200", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[ctime0] -> {"ok": true, "hud": {"dist": "57.96 RS", "inc": "12.0°", "steps": "60", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[ctime20] -> {"ok": true, "hud": {"dist": "27.53 RS", "inc": "22.5°", "steps": "60", "prof": "STANDARD"}, "errors": [], "failures": [], "status": {}}
+[badq] -> {"ok": true, "hud": {"dist": "57.96 RS", "inc": "12.0°", "steps": "60", "prof": "HIGH"}, "errors": [], "failures": [], "status": {}}

@@ -1,0 +1,2 @@
+[final_edge_1920] -> {"ok": true, "hud": {"dist": "26.00 RS", "inc": "6.0°", "steps": "460", "prof": "CINEMATIC"}, "errors": [], "failures": [], "status": {}}
+[final_poster_1440] -> {"ok": true, "hud": {"dist": "24.00 RS", "inc": "38.0°", "steps": "460", "prof": "CINEMATIC"}, "errors": [], "failures": [], "status": {}}

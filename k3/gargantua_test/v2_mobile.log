@@ -1,0 +1,7 @@
+[PASS] M1 touch targets >= 40px — []
+[PASS] M2 params panel opens in-viewport, scrollable, 21 rows — {'hidden': False, 'inView': True, 'maxH': '405px', 'scrollable': True, 'rowCount': 21}
+[PASS] M3 no console/page errors on mobile — []
+[PASS] M4 mobile geometry identical to v1 (regression-free) — v1 titleClockOverlap=True v2=True
+[FAIL] M5 deck in viewport, no text-level HUD collisions — h1ClockTextOverlap=True teleDeck=False
+---
+MOBILE: 4/5 passed

@@ -1,0 +1,7 @@
+[FAIL] E-A/B debug=3: v2 (bloom off) dimmer than v1 (bloom on) — mean v1=97.04 v2=97.04
+[PASS] E-A/B debug=0: v2 matches v1 (visual regression-free) — mean|diff|=0.00
+[PASS] E-live debug 3/6/9 render distinctly (data views) — means d3=97.1 d6=47.4 d9=28.5
+[PASS] E-live bloom restored with user strength after 3->0 round-trip — mean|diff(dbg0 before/after)|=1.19
+[PASS] E-live no errors — []
+---
+BLOOM: 4/5 passed

@@ -1,0 +1,47 @@
+[PASS] C1 poster 1440x900 renders, zero errors — []
+[PASS] C1b poster matches v1 (structure) — mean|diff|=0.00
+[PASS] C2 edge 1920x1080 renders, zero errors — []
+[PASS] C2b edge matches v1 (structure) — mean|diff|=0.01
+[FAIL] C3 mobile: deck fully in viewport, no HUD overlaps — {'deckInView': True, 'teleDeckOverlap': False, 'titleClockOverlap': True, 'titleDeckOverlap': False}
+[PASS] C3b mobile touch targets >= 40px — []
+
+  #  Node.js[5225]: void node::ResetStdio() at ../src/node.cc:670
+  #  Assertion failed: ((*__errno_location ())) == (9)
+
+----- Native stack trace -----
+
+ 1: 0x90f4d7 node::Assert(node::AssertionInfo const&) [/usr/local/lib/python3.12/site-packages/playwright/driver/node]
+ 2: 0x8a8b60  [/usr/local/lib/python3.12/site-packages/playwright/driver/node]
+ 3: 0x7fd541c7755d  [/lib/x86_64-linux-gnu/libc.so.6]
+ 4: 0x7fd541c7769a  [/lib/x86_64-linux-gnu/libc.so.6]
+ 5: 0x7f487e node::DefaultProcessExitHandlerInternal(node::Environment*, node::ExitCode) [/usr/local/lib/python3.12/site-packages/playwright/driver/node]
+ 6: 0x864a04 node::Environment::Exit(node::ExitCode) [/usr/local/lib/python3.12/site-packages/playwright/driver/node]
+ 7: 0x19d308d  [/usr/local/lib/python3.12/site-packages/playwright/driver/node]
+Traceback (most recent call last):
+  File "/mnt/agents/output/gargantua_test/v2_visual.py", line 85, in <module>
+    page.tap('#btn-params'); time.sleep(0.5)
+    ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 11098, in tap
+    self._sync(
+  File "/usr/local/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/playwright/_impl/_page.py", line 914, in tap
+    return await self._main_frame.tap(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/playwright/_impl/_frame.py", line 621, in tap
+    await self._channel.send("tap", self._timeout, locals_to_params(locals()))
+  File "/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 69, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 563, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TimeoutError: Page.tap: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("#btn-params")
+    - locator resolved to <button class="btn" id="btn-params" aria-pressed="false" aria-label="Toggle parameters panel">PARAMS</button>
+  - attempting tap action
+    - waiting for element to be visible, enabled and stable
+    - element is visible, enabled and stable
+    - scrolling into view if needed
+
