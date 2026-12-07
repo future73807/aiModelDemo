@@ -1,0 +1,2476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FeralUI · 治愈系浮空岛微缩场景编辑器</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+    :root {
+      --panel-bg: rgba(24, 22, 42, 0.78);
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --panel-text: #f3f2fa;
+      --panel-muted: rgba(235, 232, 255, 0.62);
+      --accent: #ffd978;
+      --track-bg: rgba(255, 255, 255, 0.18);
+      --track-fill: #ffffff;
+    }
+
+    body.day-mode {
+      --panel-bg: rgba(30, 38, 52, 0.72);
+      --panel-border: rgba(255, 255, 255, 0.24);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #1a1732;
+      color: var(--panel-text);
+    }
+
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M4 3.5 L11.2 23.5 L14.4 15.6 L22.5 13.2 Z' fill='%23ffffff' stroke='%231b1830' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") 3 3, default;
+    }
+
+    #canvas-wrap.orbiting {
+      cursor: grabbing;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Subtle top-left title & top-right minimal utility controls */
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .brand-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--panel-text);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .brand-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffe17d;
+      box-shadow: 0 0 10px #ffe17d;
+      transition: background 0.4s, box-shadow 0.4s;
+    }
+
+    body.day-mode .brand-dot {
+      background: #7cd892;
+      box-shadow: 0 0 8px #7cd892;
+    }
+
+    .top-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mini-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--panel-text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .mini-pill-btn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .mini-pill-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Hint toast / subtle controls legend */
+    .hint-badge {
+      position: fixed;
+      top: 56px;
+      right: 18px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--panel-muted);
+      z-index: 19;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .hint-badge.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hint-badge strong {
+      color: var(--panel-text);
+      font-weight: 500;
+    }
+
+    /* Bottom Dock Container */
+    .dock-container {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      z-index: 30;
+      max-width: calc(100vw - 16px);
+      pointer-events: none;
+    }
+
+    /* Pop-out Parameter Panel above toolbar */
+    .param-panel {
+      pointer-events: auto;
+      display: none;
+      align-items: center;
+      gap: 16px;
+      padding: 11px 16px;
+      border-radius: 18px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+      animation: panelPop 0.22s cubic-bezier(0.22, 1.32, 0.36, 1);
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: min(92vw, 600px);
+    }
+
+    .param-panel.open {
+      display: flex;
+    }
+
+    @keyframes panelPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.95); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .ctrl-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 92px;
+    }
+
+    .ctrl-group.compact {
+      min-width: auto;
+    }
+
+    .ctrl-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--panel-muted);
+      letter-spacing: 0.02em;
+    }
+
+    .ctrl-val {
+      color: var(--panel-text);
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      opacity: 0.85;
+    }
+
+    /* Custom sleek hand-tuned range slider */
+    input[type="range"].feral-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 104px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].feral-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid rgba(25, 22, 46, 0.7);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      transition: transform 0.14s ease;
+    }
+
+    input[type="range"].feral-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+
+    input[type="range"].feral-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid rgba(25, 22, 46, 0.7);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Color & Kind Swatches */
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding-top: 1px;
+    }
+
+    .swatch-dot {
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), border-color 0.16s, box-shadow 0.16s;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      background: transparent;
+    }
+
+    .swatch-dot:hover {
+      transform: scale(1.14);
+    }
+
+    .swatch-dot.active {
+      transform: scale(1.16);
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
+    }
+
+    .kind-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.16s ease, background 0.16s, border-color 0.16s;
+      padding: 0;
+    }
+
+    .kind-dot.active {
+      background: rgba(255, 255, 255, 0.24);
+      border-color: #ffffff;
+      transform: scale(1.1);
+    }
+
+    .kind-dot svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Circular Light / Wind Direction Dial */
+    .dial-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .light-dial {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.26);
+      background: radial-gradient(circle at center, rgba(255, 224, 120, 0.14) 0%, rgba(255, 255, 255, 0.04) 70%);
+      position: relative;
+      cursor: crosshair;
+      flex-shrink: 0;
+      touch-action: none;
+    }
+
+    .light-dial::before,
+    .light-dial::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.12);
+      pointer-events: none;
+    }
+
+    .light-dial::before {
+      left: 50%;
+      top: 8px;
+      bottom: 8px;
+      width: 1px;
+      transform: translateX(-50%);
+    }
+
+    .light-dial::after {
+      top: 50%;
+      left: 8px;
+      right: 8px;
+      height: 1px;
+      transform: translateY(-50%);
+    }
+
+    .dial-handle {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffe169;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 12px rgba(255, 225, 105, 0.9);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .dial-handle.wind-handle {
+      background: #9be7ff;
+      box-shadow: 0 0 10px rgba(155, 231, 255, 0.85);
+    }
+
+    .panel-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s, transform 0.14s;
+      white-space: nowrap;
+    }
+
+    .panel-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+
+    .panel-btn.danger:hover {
+      background: rgba(255, 107, 129, 0.34);
+      border-color: rgba(255, 130, 150, 0.55);
+    }
+
+    /* 13-Button Hand-Drawn Bottom Toolbar */
+    .toolbar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, 0.36);
+      overflow-x: auto;
+      max-width: calc(100vw - 16px);
+      scrollbar-width: none;
+    }
+
+    .toolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tool-sep {
+      width: 1px;
+      height: 22px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+
+    .tool-btn {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1.5px solid transparent;
+      background: transparent;
+      color: rgba(246, 245, 255, 0.82);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: transform 0.22s cubic-bezier(0.22, 1.45, 0.36, 1), color 0.18s, background 0.18s;
+      padding: 0;
+    }
+
+    .tool-btn svg.icon {
+      width: 21px;
+      height: 21px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s cubic-bezier(0.22, 1.45, 0.36, 1);
+    }
+
+    .tool-btn:hover {
+      color: #ffffff;
+      transform: translateY(-2px) scale(1.08);
+    }
+
+    .tool-btn.active {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.14);
+      transform: translateY(-3px) scale(1.16);
+    }
+
+    /* Signature radiating white short lines around active tool button */
+    .tool-btn .burst-rays {
+      position: absolute;
+      inset: -7px;
+      width: calc(100% + 14px);
+      height: calc(100% + 14px);
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+
+    .tool-btn.active .burst-rays {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Floating shortcut / label tooltip on hover */
+    .tool-tooltip {
+      position: fixed;
+      pointer-events: none;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: rgba(18, 16, 32, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      z-index: 40;
+      opacity: 0;
+      transform: translate(-50%, -4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tool-tooltip.show {
+      opacity: 1;
+      transform: translate(-50%, -10px);
+    }
+
+    .kbd-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.16);
+      font-size: 10px;
+      font-weight: 600;
+      color: #ffe38f;
+    }
+
+    /* Toast feedback */
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(20, 18, 36, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(10px);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 50;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 680px) {
+      .toolbar {
+        padding: 6px 8px;
+        gap: 2px;
+      }
+      .tool-btn {
+        width: 34px;
+        height: 34px;
+      }
+      .tool-btn svg.icon {
+        width: 19px;
+        height: 19px;
+      }
+      .brand-pill span.sub {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="top-bar">
+    <div class="brand-pill">
+      <span class="brand-dot"></span>
+      <span>FeralUI 浮空岛</span>
+      <span class="sub" style="opacity:0.55;font-weight:400;">· 微缩场景编辑器</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-sound" class="mini-pill-btn" title="音效开关">
+        <svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path id="sound-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <span id="sound-label">音效</span>
+      </button>
+      <button id="btn-help" class="mini-pill-btn" title="操作提示">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .8c0 1.7-2.5 2.1-2.5 3.7"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>
+        <span>操作</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="hint-badge" class="hint-badge">
+    <div><strong>左键拖拽 / 点击</strong>：在岛屿上种植或绘制</div>
+    <div><strong>右键拖拽 / 岛外拖拽</strong>：旋转 3D 视角</div>
+    <div><strong>滚轮缩放</strong>：拉近观察微缩细节</div>
+    <div><strong>快捷键</strong>：<strong>D</strong> 切换昼夜 · <strong>Ctrl+Z</strong> 撤销</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <div id="tool-tooltip" class="tool-tooltip"></div>
+
+  <div class="dock-container">
+    <!-- Dynamic Parameter Panel -->
+    <div id="param-panel" class="param-panel"></div>
+
+    <!-- 13-Button Hand-Drawn Circular Toolbar -->
+    <div id="toolbar" class="toolbar" role="toolbar" aria-label="场景编辑工具栏"></div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. SYNTHESIZED COZY WEB AUDIO (Zero external audio files)
+    // =========================================================================
+    let audioCtx = null;
+    let soundEnabled = true;
+
+    function ensureAudio() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playPlop(pitch = 420, type = 'sine', dur = 0.11, vol = 0.08) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(pitch * 0.82, now);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 1.18, now + dur * 0.6);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 0.95, now + dur);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function playChime(isDay) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const notes = isDay ? [523.25, 659.25, 783.99] : [440, 349.23, 293.66];
+      notes.forEach((freq, idx) => {
+        const now = ctx.currentTime + idx * 0.06;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.36);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.38);
+      });
+    }
+
+    function playWaterDrop() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(280 + Math.random() * 140, now);
+      osc.frequency.exponentialRampToValueAtTime(640 + Math.random() * 160, now + 0.09);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    // =========================================================================
+    // 2. STATE & TOOL CONFIGURATION
+    // =========================================================================
+    const ISLAND_RADIUS = 10.2;
+    const TEX_SIZE = 512;
+
+    const state = {
+      activeTool: 'flower',
+      isDay: false,
+      dayBlend: 0, // 0 = Night, 1 = Day
+      floatEnabled: true,
+      islandSeed: 42,
+
+      // Tool Parameters
+      grass:  { brush: 1.5, density: 0.7 },
+      flower: { brush: 1.6, size: 1.0, colour: '#ffffff' },
+      bush:   { size: 1.0, colour: '#4fa866' },
+      tree:   { size: 1.0, kind: 'broadleaf', leaves: '#5fb865', fullness: 0.75 },
+      rock:   { size: 1.0 },
+      path:   { width: 1.2 },
+      water:  { width: 1.7 },
+      eraser: { brush: 1.8 },
+      light:  { angle: 0.65, elev: 0.62, size: 1.0, brightness: 1.0 },
+      wind:   { strength: 0.65, angle: 0.5 },
+    };
+
+    const FLOWER_COLOURS = [
+      { id: 'white',  hex: '#ffffff', label: '白' },
+      { id: 'pink',   hex: '#ff9ec4', label: '粉' },
+      { id: 'purple', hex: '#ba8eff', label: '紫' },
+      { id: 'yellow', hex: '#ffe169', label: '黄' },
+    ];
+
+    const TREE_LEAVES = [
+      { id: 'fresh',   hex: '#5fb865', label: '嫩绿' },
+      { id: 'pine',    hex: '#2f7a57', label: '松绿' },
+      { id: 'lime',    hex: '#9fc959', label: '浅绿' },
+      { id: 'blossom', hex: '#e88da3', label: '樱粉' },
+    ];
+
+    const BUSH_COLOURS = [
+      { id: 'meadow', hex: '#4fa866' },
+      { id: 'deep',   hex: '#317d57' },
+      { id: 'moss',   hex: '#7cb85d' },
+    ];
+
+    // 13 Tools in exact video order
+    const TOOLS = [
+      { id: 'grass',  name: '草地',   shortcut: '1', panel: true },
+      { id: 'flower', name: '花朵',   shortcut: '2', panel: true },
+      { id: 'bush',   name: '灌木',   shortcut: '3', panel: true },
+      { id: 'tree',   name: '树木',   shortcut: '4', panel: true },
+      { id: 'rock',   name: '石头',   shortcut: '5', panel: true },
+      { id: 'path',   name: '小路',   shortcut: '6', panel: true },
+      { id: 'water',  name: '水/池塘', shortcut: '7', panel: true },
+      { id: 'eraser', name: '橡皮擦', shortcut: '8', panel: true },
+      { id: 'undo',   name: '撤销',   shortcut: 'Z', action: true },
+      { id: 'light',  name: '灯笼/光源', shortcut: 'L', panel: true, sepBefore: true },
+      { id: 'wind',   name: '微风',   shortcut: 'W', panel: true },
+      { id: 'daynight', name: '昼夜切换', shortcut: 'D', action: true },
+      { id: 'island', name: '浮空岛', shortcut: 'I', panel: true },
+    ];
+
+    // Hand-drawn style SVG icons matching the 13 circular buttons
+    const TOOL_ICONS = {
+      grass:  `<path d="M5 19c1-5 2-9 3-12 0 4 1 8 2 12"/><path d="M11 19c0-6 1-11 2.5-14 0 5 1 9 2 14"/><path d="M16 19c1-4 2-8 3.5-10-.3 3.5-.2 6.8.5 10"/><path d="M4 19.5h16"/>`,
+      flower: `<circle cx="12" cy="10" r="2.2"/><path d="M12 7.5c0-2.5 2-3.5 2-1.5s-1 2.5-2 1.5zM14.3 9c2.2-1 3.5.7 1.8 1.6s-2.5.1-1.8-1.6zM13.5 12c1.6 1.8.2 3.4-1.2 2s-.6-2.4 1.2-2zM10.2 12c-1.8 1.5-3.2-.2-1.8-1.6s2.3-.2 1.8 1.6zM9.7 9c-2.2-1-.9-3 .9-2s1.2 2.4-.9 2z"/><path d="M12 13v7"/>`,
+      bush:   `<path d="M4.5 18.5h15c1.8 0 2.5-2.2 1.2-3.8-.7-.9-1.9-1.2-2.8-.8.4-2.4-1.5-4.7-4-4.7-1.6 0-2.9.8-3.6 2-.8-.6-2-.8-3-.3-1.6.8-2.3 2.7-1.6 4.2-1.3.4-2.1 1.6-1.2 3.4z"/>`,
+      tree:   `<path d="M12 20v-7"/><path d="M12 13c-3.8 0-6-2.4-5.5-5.3.4-2.2 2.5-4.2 5.5-4.2s5.1 2 5.5 4.2c.5 2.9-1.7 5.3-5.5 5.3z"/><path d="M12 16l-2.3-1.8M12 15l2.2-1.6"/>`,
+      rock:   `<path d="M4 18l2.5-7.5 5-3.5 6 2.5 2.5 8.5z"/><path d="M11.5 7l1.5 5 5.5 1.5M6.5 10.5l6.5 1.5-2 6"/>`,
+      path:   `<path d="M7 20c0-3.5 3-4.5 4.5-6.5S13 10 10.5 7.5 9 4.5 9.5 4"/><path d="M15.5 20c0-3.2 2-4.8 2-7.5s-2.5-4.5-4-6.5c-.7-.9-.8-1.5-.8-2"/><path d="M11.5 16.5l.6-.4M13.5 11.5l.4-.5"/>`,
+      water:  `<path d="M12 4.5C9.5 8.5 6.5 11.5 6.5 14.5a5.5 5.5 0 0 0 11 0c0-3-3-6-5.5-10z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.2"/>`,
+      eraser: `<path d="M15.5 5.5l4 4-9.5 9.5H6l-2.5-2.5 12-11z"/><path d="M10.5 10.5l4 4"/><path d="M10 19h9"/>`,
+      undo:   `<path d="M8 7L3.5 11.5 8 16"/><path d="M4 11.5h9.5a5.5 5.5 0 1 1 0 11H11"/>`,
+      light:  `<path d="M9 5h6M10 5V3.5h4V5"/><rect x="7.5" y="7" width="9" height="10" rx="3"/><path d="M12 10v4M10 12h4"/><path d="M8.5 19.5h7"/>`,
+      wind:   `<path d="M3.5 9.5h11a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3.5 13.5h14.5a2.2 2.2 0 1 1-2.2 2.2"/><path d="M4.5 17.5h6.5a1.8 1.8 0 1 1-1.8 1.8"/>`,
+      daynight_night: `<path d="M18.5 14.2A7.2 7.2 0 0 1 9.8 5.5a7.2 7.2 0 1 0 8.7 8.7z"/>`,
+      daynight_day:   `<circle cx="12" cy="12" r="4"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18"/>`,
+      island: `<path d="M3.5 11.5c2.5-2.4 14.5-2.4 17 0-1.2 1.8-4.5 2.5-8.5 2.5s-7.3-.7-8.5-2.5z"/><path d="M5 12.6L9.5 19l2.5-1.5L15 19.5l4-6.9"/><path d="M9 9.5c0-1.5 1.2-2.5 2.5-2.5S14 8 14 9.5"/>`,
+    };
+
+    const BURST_RAYS_SVG = `
+      <svg class="burst-rays" viewBox="0 0 52 52" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="1.6" stroke-linecap="round">
+        <line x1="26" y1="2" x2="26" y2="6.5"/>
+        <line x1="26" y1="45.5" x2="26" y2="50"/>
+        <line x1="2" y1="26" x2="6.5" y2="26"/>
+        <line x1="45.5" y1="26" x2="50" y2="26"/>
+        <line x1="9" y1="9" x2="12.2" y2="12.2"/>
+        <line x1="39.8" y1="39.8" x2="43" y2="43"/>
+        <line x1="43" y1="9" x2="39.8" y2="12.2"/>
+        <line x1="12.2" y1="39.8" x2="9" y2="43"/>
+      </svg>`;
+
+    // =========================================================================
+    // 3. DETERMINISTIC NOISE & TERRAIN HEIGHT MATH
+    // =========================================================================
+    function hash2(x, y, seed = state.islandSeed) {
+      const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+      return h - Math.floor(h);
+    }
+
+    function valueNoise(x, y, seed = state.islandSeed) {
+      const ix = Math.floor(x), iy = Math.floor(y);
+      const fx = x - ix, fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy, seed);
+      const b = hash2(ix + 1, iy, seed);
+      const c = hash2(ix, iy + 1, seed);
+      const d = hash2(ix + 1, iy + 1, seed);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    }
+
+    function islandEdgeRadius(angle) {
+      const s = state.islandSeed * 0.37;
+      return ISLAND_RADIUS * (
+        0.92
+        + 0.08 * Math.sin(angle * 3 + s)
+        + 0.055 * Math.cos(angle * 5 - s * 1.3)
+        + 0.03 * Math.sin(angle * 7 + s * 0.7)
+      );
+    }
+
+    function isInsideIsland(x, z, margin = 0.55) {
+      const r = Math.hypot(x, z);
+      const angle = Math.atan2(z, x);
+      return r <= islandEdgeRadius(angle) - margin;
+    }
+
+    function getSurfaceHeight(x, z) {
+      const r = Math.hypot(x, z);
+      const angle = Math.atan2(z, x);
+      const maxR = islandEdgeRadius(angle);
+      const normR = Math.min(1, r / maxR);
+      const hill = (valueNoise(x * 0.22 + 5, z * 0.22 + 5) - 0.5) * 0.85
+                 + (valueNoise(x * 0.45 - 2, z * 0.45 + 3) - 0.5) * 0.32;
+      const edgeTaper = Math.max(0, 1 - Math.pow(normR, 4.2));
+      return 0.35 + (hill + 0.35) * edgeTaper;
+    }
+
+    // =========================================================================
+    // 4. THREE.JS SCENE, CAMERA & RENDERER SETUP
+    // =========================================================================
+    const wrap = document.getElementById('canvas-wrap');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.2, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    wrap.appendChild(renderer.domElement);
+
+    // Background sky dome / gradient texture
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = 4;
+    bgCanvas.height = 256;
+    const bgCtx = bgCanvas.getContext('2d');
+    const bgTex = new THREE.CanvasTexture(bgCanvas);
+    scene.background = bgTex;
+
+    const nightSky = [new THREE.Color('#131129'), new THREE.Color('#231e44'), new THREE.Color('#302657')];
+    const daySky   = [new THREE.Color('#95b2cc'), new THREE.Color('#bfd2e3'), new THREE.Color('#dce7f0')];
+    const tmpColA = new THREE.Color();
+    const tmpColB = new THREE.Color();
+    const tmpColC = new THREE.Color();
+
+    function updateSkyGradient(blend) {
+      tmpColA.copy(nightSky[0]).lerp(daySky[0], blend);
+      tmpColB.copy(nightSky[1]).lerp(daySky[1], blend);
+      tmpColC.copy(nightSky[2]).lerp(daySky[2], blend);
+      const grad = bgCtx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#' + tmpColA.getHexString());
+      grad.addColorStop(0.55, '#' + tmpColB.getHexString());
+      grad.addColorStop(1, '#' + tmpColC.getHexString());
+      bgCtx.fillStyle = grad;
+      bgCtx.fillRect(0, 0, 4, 256);
+      bgTex.needsUpdate = true;
+    }
+    updateSkyGradient(0);
+
+    // Orbit Camera State (smooth damped isometric perspective)
+    const camState = {
+      targetTheta: Math.PI * 0.24,
+      targetPhi: 1.02,
+      targetRadius: 27.5,
+      theta: Math.PI * 0.24,
+      phi: 1.02,
+      radius: 27.5,
+      targetLook: new THREE.Vector3(0, 0.2, 0),
+      look: new THREE.Vector3(0, 0.2, 0),
+    };
+
+    function updateCamera(dt) {
+      const k = 1 - Math.exp(-dt * 9);
+      camState.theta += (camState.targetTheta - camState.theta) * k;
+      camState.phi += (camState.targetPhi - camState.phi) * k;
+      camState.radius += (camState.targetRadius - camState.radius) * k;
+      camState.look.lerp(camState.targetLook, k);
+
+      const sinPhi = Math.sin(camState.phi);
+      camera.position.set(
+        camState.look.x + camState.radius * sinPhi * Math.sin(camState.theta),
+        camState.look.y + camState.radius * Math.cos(camState.phi),
+        camState.look.z + camState.radius * sinPhi * Math.cos(camState.theta)
+      );
+      camera.lookAt(camState.look);
+    }
+
+    // =========================================================================
+    // 5. LIGHTING RIG (Night Moon + Lantern / Day Sun)
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight('#7a82c9', '#2b1e3f', 0.62);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight('#b9c6ff', 1.15);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 65;
+    const dCam = 15;
+    keyLight.shadow.camera.left = -dCam;
+    keyLight.shadow.camera.right = dCam;
+    keyLight.shadow.camera.top = dCam;
+    keyLight.shadow.camera.bottom = -dCam;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    // Warm rim/lantern light controlled by the Lantern dial
+    const lanternLight = new THREE.PointLight('#ffd27d', 1.35, 28, 1.5);
+    lanternLight.position.set(4, 7, 4);
+    scene.add(lanternLight);
+
+    // Subtle rim fill from below to highlight purple cliff rocks
+    const underLight = new THREE.DirectionalLight('#6b4fa8', 0.45);
+    underLight.position.set(-8, -12, -6);
+    scene.add(underLight);
+
+    // Floating island root group (gentle bobbing + everything attached)
+    const islandRoot = new THREE.Group();
+    scene.add(islandRoot);
+
+    const propsGroup = new THREE.Group();
+    islandRoot.add(propsGroup);
+
+    const pebblesGroup = new THREE.Group();
+    islandRoot.add(pebblesGroup);
+
+    function updateLighting(blend) {
+      const ang = state.light.angle;
+      const elev = 0.25 + state.light.elev * 0.95; // radians above horizon
+      const dist = 22;
+      const lx = Math.cos(ang) * Math.cos(elev) * dist;
+      const ly = Math.sin(elev) * dist + 2;
+      const lz = Math.sin(ang) * Math.cos(elev) * dist;
+
+      keyLight.position.set(lx, ly, lz);
+      lanternLight.position.set(
+        Math.cos(ang) * (5 + state.light.size * 3.5),
+        4.2 + state.light.elev * 5.2,
+        Math.sin(ang) * (5 + state.light.size * 3.5)
+      );
+
+      // Blend Night <-> Day light colors and intensities
+      const nightKey = new THREE.Color('#9fb5ff');
+      const dayKey   = new THREE.Color('#fff5e0');
+      keyLight.color.copy(nightKey).lerp(dayKey, blend);
+      keyLight.intensity = (0.95 + blend * 0.65) * state.light.brightness;
+
+      const nightHemiSky = new THREE.Color('#6f7bc4');
+      const dayHemiSky   = new THREE.Color('#d7ebff');
+      const nightHemiGnd = new THREE.Color('#2d2042');
+      const dayHemiGnd   = new THREE.Color('#667b60');
+      hemiLight.color.copy(nightHemiSky).lerp(dayHemiSky, blend);
+      hemiLight.groundColor.copy(nightHemiGnd).lerp(dayHemiGnd, blend);
+      hemiLight.intensity = (0.58 + blend * 0.42) * (0.75 + state.light.brightness * 0.25);
+
+      lanternLight.distance = 18 + state.light.size * 18;
+      lanternLight.intensity = (1.55 * (1 - blend * 0.72)) * state.light.brightness;
+
+      underLight.intensity = 0.48 - blend * 0.16;
+      renderer.toneMappingExposure = 1.02 + blend * 0.14;
+    }
+
+    // =========================================================================
+    // 6. DYNAMIC SURFACE CANVAS (Grass, Dirt Path, Pond Water & Ripples)
+    // =========================================================================
+    // Logical terrain masks: pathMask & waterMask (Float32Arrays on TEX_SIZE x TEX_SIZE or 256x256)
+    const MASK_RES = 192;
+    let pathMask  = new Float32Array(MASK_RES * MASK_RES);
+    let waterMask = new Float32Array(MASK_RES * MASK_RES);
+    let grassTint = new Float32Array(MASK_RES * MASK_RES);
+
+    const surfaceCanvas = document.createElement('canvas');
+    surfaceCanvas.width = TEX_SIZE;
+    surfaceCanvas.height = TEX_SIZE;
+    const sCtx = surfaceCanvas.getContext('2d');
+    const surfaceTexture = new THREE.CanvasTexture(surfaceCanvas);
+    surfaceTexture.anisotropy = 4;
+
+    // Translucent animated water overlay texture
+    const waterCanvas = document.createElement('canvas');
+    waterCanvas.width = TEX_SIZE;
+    waterCanvas.height = TEX_SIZE;
+    const wCtx = waterCanvas.getContext('2d');
+    const waterTexture = new THREE.CanvasTexture(waterCanvas);
+
+    // Offscreen grass grain for painterly texture
+    function initGrassTint() {
+      for (let j = 0; j < MASK_RES; j++) {
+        for (let i = 0; i < MASK_RES; i++) {
+          const n = valueNoise(i * 0.11 + 2, j * 0.11 + 7) * 0.65 + valueNoise(i * 0.28, j * 0.28) * 0.35;
+          grassTint[j * MASK_RES + i] = n;
+        }
+      }
+    }
+
+    function worldToUV(x, z) {
+      const span = ISLAND_RADIUS * 2.18;
+      return {
+        u: (x / span) + 0.5,
+        v: (z / span) + 0.5
+      };
+    }
+
+    function rebuildSurfaceTexture() {
+      const img = sCtx.createImageData(TEX_SIZE, TEX_SIZE);
+      const data = img.data;
+      const scale = MASK_RES / TEX_SIZE;
+
+      for (let y = 0; y < TEX_SIZE; y++) {
+        const my = Math.min(MASK_RES - 1, Math.floor(y * scale));
+        for (let x = 0; x < TEX_SIZE; x++) {
+          const mx = Math.min(MASK_RES - 1, Math.floor(x * scale));
+          const idx = my * MASK_RES + mx;
+          const p = pathMask[idx];
+          const w = waterMask[idx];
+          const g = grassTint[idx];
+
+          // Lush painterly meadow green base
+          let r = 68 + g * 44;
+          let gr = 128 + g * 46;
+          let b = 68 + g * 24;
+
+          // Blend warm dirt path
+          if (p > 0.01) {
+            const pm = Math.min(1, p);
+            const speckle = ((x * 13 + y * 29) & 15) * 0.6;
+            const pr = 176 + speckle - g * 18;
+            const pg = 138 + speckle * 0.8 - g * 16;
+            const pb = 98 + speckle * 0.5 - g * 12;
+            r  = r  * (1 - pm) + pr * pm;
+            gr = gr * (1 - pm) + pg * pm;
+            b  = b  * (1 - pm) + pb * pm;
+          }
+
+          // Blend pond bed (sandy rim -> deep teal-blue center)
+          if (w > 0.01) {
+            const wm = Math.min(1, w);
+            const depth = Math.max(0, Math.min(1, (wm - 0.25) / 0.75));
+            const wr = 88 * (1 - depth) + 28 * depth;
+            const wg = 152 * (1 - depth) + 92 * depth;
+            const wb = 148 * (1 - depth) + 122 * depth;
+            r  = r  * (1 - wm) + wr * wm;
+            gr = gr * (1 - wm) + wg * wm;
+            b  = b  * (1 - wm) + wb * wm;
+          }
+
+          const o = (y * TEX_SIZE + x) * 4;
+          data[o]     = Math.max(0, Math.min(255, r));
+          data[o + 1] = Math.max(0, Math.min(255, gr));
+          data[o + 2] = Math.max(0, Math.min(255, b));
+          data[o + 3] = 255;
+        }
+      }
+      sCtx.putImageData(img, 0, 0);
+      surfaceTexture.needsUpdate = true;
+    }
+
+    function updateWaterOverlay(time) {
+      wCtx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      const img = wCtx.createImageData(TEX_SIZE, TEX_SIZE);
+      const data = img.data;
+      const scale = MASK_RES / TEX_SIZE;
+      const dayB = state.dayBlend;
+
+      for (let y = 0; y < TEX_SIZE; y += 2) {
+        const my = Math.min(MASK_RES - 1, Math.floor(y * scale));
+        for (let x = 0; x < TEX_SIZE; x += 2) {
+          const mx = Math.min(MASK_RES - 1, Math.floor(x * scale));
+          const w = waterMask[my * MASK_RES + mx];
+          if (w < 0.16) continue;
+
+          // Animated gentle ripple shimmer
+          const wave1 = Math.sin(x * 0.075 + time * 2.1 + Math.cos(y * 0.055 - time * 1.4) * 1.5);
+          const wave2 = Math.cos(y * 0.09 - time * 1.7 + x * 0.03);
+          const ripple = (wave1 + wave2) * 0.5;
+          const isRim = w < 0.42;
+          const foam = isRim ? (0.42 - w) * 2.2 : 0;
+          const glint = ripple > 0.62 ? (ripple - 0.62) * 1.9 : 0;
+
+          const baseR = 52 + dayB * 48;
+          const baseG = 165 + dayB * 45;
+          const baseB = 192 + dayB * 38;
+
+          const rr = Math.min(255, baseR + (foam + glint) * 180);
+          const rg = Math.min(255, baseG + (foam + glint) * 110);
+          const rb = Math.min(255, baseB + (foam + glint) * 80);
+          const alpha = Math.min(220, Math.floor((w * 0.78 + foam * 0.35 + glint * 0.25) * 235));
+
+          // Fill 2x2 block for silky 60fps performance
+          for (let dy = 0; dy < 2; dy++) {
+            for (let dx = 0; dx < 2; dx++) {
+              const o = ((y + dy) * TEX_SIZE + (x + dx)) * 4;
+              data[o]     = rr;
+              data[o + 1] = rg;
+              data[o + 2] = rb;
+              data[o + 3] = alpha;
+            }
+          }
+        }
+      }
+      wCtx.putImageData(img, 0, 0);
+      waterTexture.needsUpdate = true;
+    }
+
+    function paintMask(mask, worldX, worldZ, radius, value, mode = 'add') {
+      const uv = worldToUV(worldX, worldZ);
+      const cx = uv.u * MASK_RES;
+      const cz = uv.v * MASK_RES;
+      const span = ISLAND_RADIUS * 2.18;
+      const radPx = (radius / span) * MASK_RES;
+      const rSq = radPx * radPx;
+
+      const minX = Math.max(0, Math.floor(cx - radPx - 1));
+      const maxX = Math.min(MASK_RES - 1, Math.ceil(cx + radPx + 1));
+      const minZ = Math.max(0, Math.floor(cz - radPx - 1));
+      const maxZ = Math.min(MASK_RES - 1, Math.ceil(cz + radPx + 1));
+
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - cx, dz = z - cz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > rSq) continue;
+          const falloff = 1 - Math.sqrt(d2) / radPx;
+          const soft = falloff * falloff * (3 - 2 * falloff);
+          const idx = z * MASK_RES + x;
+          if (mode === 'add') {
+            mask[idx] = Math.min(1, Math.max(mask[idx], soft * value));
+          } else if (mode === 'erase') {
+            mask[idx] = Math.max(0, mask[idx] - soft * value);
+          }
+        }
+      }
+    }
+
+    function isWaterAt(worldX, worldZ) {
+      const uv = worldToUV(worldX, worldZ);
+      const mx = Math.max(0, Math.min(MASK_RES - 1, Math.floor(uv.u * MASK_RES)));
+      const mz = Math.max(0, Math.min(MASK_RES - 1, Math.floor(uv.v * MASK_RES)));
+      return waterMask[mz * MASK_RES + mx] > 0.35;
+    }
+
+    // =========================================================================
+    // 7. BUILD 3D FLOATING ISLAND GEOMETRY (Grass Top + Soil Rim + Purple Cliffs)
+    // =========================================================================
+    let topMesh = null;
+    let waterMesh = null;
+    let islandBodyGroup = new THREE.Group();
+    islandRoot.add(islandBodyGroup);
+
+    function buildFloatingIslandMesh() {
+      while (islandBodyGroup.children.length) {
+        const c = islandBodyGroup.children.pop();
+        if (c.geometry) c.geometry.dispose();
+      }
+      while (pebblesGroup.children.length) {
+        const c = pebblesGroup.children.pop();
+        if (c.geometry) c.geometry.dispose();
+      }
+
+      const radialSegs = 64;
+      const ringSegs = 22;
+
+      // 7A. Top Grass Surface Mesh (with UV matching worldToUV)
+      const topGeo = new THREE.BufferGeometry();
+      const topPos = [];
+      const topUVs = [];
+      const topIndices = [];
+
+      // Center vertex
+      const centerY = getSurfaceHeight(0, 0);
+      topPos.push(0, centerY, 0);
+      const cUV = worldToUV(0, 0);
+      topUVs.push(cUV.u, 1 - cUV.v);
+
+      for (let r = 1; r <= ringSegs; r++) {
+        const frac = r / ringSegs;
+        for (let s = 0; s < radialSegs; s++) {
+          const angle = (s / radialSegs) * Math.PI * 2;
+          const edgeR = islandEdgeRadius(angle);
+          const dist = edgeR * frac;
+          const x = Math.cos(angle) * dist;
+          const z = Math.sin(angle) * dist;
+          let y = getSurfaceHeight(x, z);
+          if (r === ringSegs) y -= 0.14; // slight soft grass lip overhang
+          topPos.push(x, y, z);
+          const uv = worldToUV(x, z);
+          topUVs.push(uv.u, 1 - uv.v);
+        }
+      }
+
+      // Inner fan triangles
+      for (let s = 0; s < radialSegs; s++) {
+        const next = (s + 1) % radialSegs;
+        topIndices.push(0, 1 + next, 1 + s);
+      }
+      // Ring quads
+      for (let r = 1; r < ringSegs; r++) {
+        const baseA = 1 + (r - 1) * radialSegs;
+        const baseB = 1 + r * radialSegs;
+        for (let s = 0; s < radialSegs; s++) {
+          const next = (s + 1) % radialSegs;
+          topIndices.push(baseA + s, baseA + next, baseB + s);
+          topIndices.push(baseA + next, baseB + next, baseB + s);
+        }
+      }
+
+      topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
+      topGeo.setAttribute('uv', new THREE.Float32BufferAttribute(topUVs, 2));
+      topGeo.setIndex(topIndices);
+      topGeo.computeVertexNormals();
+
+      const topMat = new THREE.MeshStandardMaterial({
+        map: surfaceTexture,
+        roughness: 0.92,
+        metalness: 0.02,
+      });
+      topMesh = new THREE.Mesh(topGeo, topMat);
+      topMesh.receiveShadow = true;
+      topMesh.castShadow = true;
+      islandBodyGroup.add(topMesh);
+
+      // 7B. Translucent Animated Water Overlay Mesh (just above top surface)
+      const waterGeo = topGeo.clone();
+      const wPos = waterGeo.attributes.position;
+      for (let i = 0; i < wPos.count; i++) {
+        wPos.setY(i, wPos.getY(i) + 0.045);
+      }
+      const waterMat = new THREE.MeshStandardMaterial({
+        map: waterTexture,
+        transparent: true,
+        roughness: 0.16,
+        metalness: 0.18,
+        depthWrite: false,
+      });
+      waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      waterMesh.receiveShadow = true;
+      islandBodyGroup.add(waterMesh);
+
+      // 7C. Layered Soil & Purple-Tinted Rock Cliff Underbelly
+      const cliffRings = [
+        { radMul: 1.00, yOff: -0.10, col: new THREE.Color('#6b4d38'), jag: 0.0 },
+        { radMul: 0.97, yOff: -0.78, col: new THREE.Color('#7a553d'), jag: 0.14 },
+        { radMul: 0.90, yOff: -1.65, col: new THREE.Color('#5a466b'), jag: 0.42 },
+        { radMul: 0.72, yOff: -3.15, col: new THREE.Color('#4a395e'), jag: 0.75 },
+        { radMul: 0.45, yOff: -4.75, col: new THREE.Color('#3c2e52'), jag: 0.85 },
+        { radMul: 0.16, yOff: -6.10, col: new THREE.Color('#302445'), jag: 0.45 },
+      ];
+
+      const cliffPos = [];
+      const cliffCol = [];
+      const cliffIdx = [];
+      const cliffSegs = 40;
+
+      for (let ri = 0; ri < cliffRings.length; ri++) {
+        const ring = cliffRings[ri];
+        for (let s = 0; s < cliffSegs; s++) {
+          const angle = (s / cliffSegs) * Math.PI * 2;
+          const edgeR = islandEdgeRadius(angle);
+          const n1 = (hash2(s * 1.7, ri * 3.1) - 0.5) * ring.jag;
+          const n2 = (hash2(s * 2.9 + 5, ri * 1.9) - 0.5) * ring.jag * 0.65;
+          const rad = edgeR * ring.radMul + n1;
+          const x = Math.cos(angle) * rad;
+          const z = Math.sin(angle) * rad;
+          const surfY = ri === 0 ? getSurfaceHeight(x, z) - 0.12 : ring.yOff + n2;
+          cliffPos.push(x, surfY, z);
+
+          const shade = 0.88 + hash2(s, ri * 7) * 0.24;
+          cliffCol.push(ring.col.r * shade, ring.col.g * shade, ring.col.b * shade);
+        }
+      }
+
+      // Bottom tip vertex
+      const tipIndex = cliffRings.length * cliffSegs;
+      cliffPos.push(0, -6.8, 0);
+      cliffCol.push(0.18, 0.14, 0.27);
+
+      for (let ri = 0; ri < cliffRings.length - 1; ri++) {
+        const baseA = ri * cliffSegs;
+        const baseB = (ri + 1) * cliffSegs;
+        for (let s = 0; s < cliffSegs; s++) {
+          const next = (s + 1) % cliffSegs;
+          cliffIdx.push(baseA + s, baseA + next, baseB + s);
+          cliffIdx.push(baseA + next, baseB + next, baseB + s);
+        }
+      }
+      const lastBase = (cliffRings.length - 1) * cliffSegs;
+      for (let s = 0; s < cliffSegs; s++) {
+        const next = (s + 1) % cliffSegs;
+        cliffIdx.push(lastBase + s, lastBase + next, tipIndex);
+      }
+
+      const cliffGeo = new THREE.BufferGeometry();
+      cliffGeo.setAttribute('position', new THREE.Float32BufferAttribute(cliffPos, 3));
+      cliffGeo.setAttribute('color', new THREE.Float32BufferAttribute(cliffCol, 3));
+      cliffGeo.setIndex(cliffIdx);
+      const flatCliffGeo = cliffGeo.toNonIndexed();
+      flatCliffGeo.computeVertexNormals();
+
+      const cliffMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.05,
+        flatShading: true,
+      });
+      const cliffMesh = new THREE.Mesh(flatCliffGeo, cliffMat);
+      cliffMesh.castShadow = true;
+      cliffMesh.receiveShadow = true;
+      islandBodyGroup.add(cliffMesh);
+
+      // 7D. Floating miniature purple rock pebbles around the underside
+      const pebbleMat = new THREE.MeshStandardMaterial({
+        color: '#574470',
+        roughness: 0.9,
+        flatShading: true,
+      });
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + hash2(i, 12) * 0.5;
+        const dist = ISLAND_RADIUS * (0.55 + hash2(i, 3) * 0.58);
+        const geo = new THREE.DodecahedronGeometry(0.24 + hash2(i, 7) * 0.36, 0);
+        const mesh = new THREE.Mesh(geo, pebbleMat);
+        mesh.position.set(
+          Math.cos(a) * dist,
+          -2.4 - hash2(i, 19) * 3.8,
+          Math.sin(a) * dist
+        );
+        mesh.rotation.set(i * 0.7, i * 1.1, i * 0.4);
+        mesh.userData.baseY = mesh.position.y;
+        mesh.userData.phase = i * 1.3;
+        pebblesGroup.add(mesh);
+      }
+    }
+
+    // =========================================================================
+    // 8. 3D SURFACE BRUSH RETICLE (White Circle + Center '+' Crosshair)
+    // =========================================================================
+    const reticleGroup = new THREE.Group();
+    reticleGroup.visible = false;
+    islandRoot.add(reticleGroup);
+
+    const ringGeo = new THREE.RingGeometry(0.92, 1.0, 48);
+    ringGeo.rotateX(-Math.PI / 2);
+    const reticleMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const reticleRing = new THREE.Mesh(ringGeo, reticleMat);
+    reticleRing.renderOrder = 10;
+    reticleGroup.add(reticleRing);
+
+    // Center '+' crosshair
+    const crossGeo1 = new THREE.PlaneGeometry(0.26, 0.045);
+    crossGeo1.rotateX(-Math.PI / 2);
+    const crossGeo2 = new THREE.PlaneGeometry(0.045, 0.26);
+    crossGeo2.rotateX(-Math.PI / 2);
+    const crossA = new THREE.Mesh(crossGeo1, reticleMat);
+    const crossB = new THREE.Mesh(crossGeo2, reticleMat);
+    crossA.renderOrder = 11;
+    crossB.renderOrder = 11;
+    reticleGroup.add(crossA, crossB);
+
+    function getActiveBrushRadius() {
+      switch (state.activeTool) {
+        case 'grass':  return state.grass.brush;
+        case 'flower': return state.flower.brush;
+        case 'bush':   return 0.75 * state.bush.size;
+        case 'tree':   return 0.95 * state.tree.size;
+        case 'rock':   return 0.85 * state.rock.size;
+        case 'path':   return state.path.width;
+        case 'water':  return state.water.width;
+        case 'eraser': return state.eraser.brush;
+        default:       return 0;
+      }
+    }
+
+    // =========================================================================
+    // 9. PROCEDURAL PAINTERLY PROPS (Trees, Flowers, Bushes, Grass, Rocks)
+    // =========================================================================
+    const placedProps = []; // { mesh, type, x, z, swayAmp, phase, spawnT, targetScale }
+
+    // Shared geometries for fast instancing-like smoothness
+    const sharedTrunkGeo = new THREE.CylinderGeometry(0.08, 0.16, 1.15, 7);
+    const sharedSphereGeo = new THREE.IcosahedronGeometry(1, 1);
+    const sharedConeGeo = new THREE.ConeGeometry(1, 1.45, 7);
+    const sharedPetalGeo = new THREE.SphereGeometry(0.11, 6, 5);
+    const sharedStemGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.28, 5);
+    const sharedBladeGeo = new THREE.ConeGeometry(0.055, 0.42, 4);
+    sharedBladeGeo.translate(0, 0.21, 0);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#6b4a36', roughness: 0.95, flatShading: true });
+    const stemMat  = new THREE.MeshStandardMaterial({ color: '#458f4f', roughness: 0.9 });
+    const rockPalette = ['#c9ced6', '#b3bac6', '#9ea6b5', '#d7dbe0'];
+
+    function createTreeProp(x, z, opts) {
+      const group = new THREE.Group();
+      const y = getSurfaceHeight(x, z);
+      group.position.set(x, y - 0.06, z);
+
+      const s = opts.size * (0.86 + Math.random() * 0.28);
+      const baseColor = new THREE.Color(opts.leaves);
+      const fullness = opts.fullness; // 0.3 .. 1.0
+
+      // Trunk
+      const trunk = new THREE.Mesh(sharedTrunkGeo, trunkMat);
+      trunk.position.y = 0.55;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      group.add(trunk);
+
+      // Foliage container (sways with wind!)
+      const crown = new THREE.Group();
+      group.add(crown);
+
+      if (opts.kind === 'pine') {
+        const tiers = fullness > 0.65 ? 4 : 3;
+        for (let t = 0; t < tiers; t++) {
+          const frac = t / tiers;
+          const col = baseColor.clone().offsetHSL(0, 0, (frac - 0.3) * 0.08);
+          const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.88, flatShading: true });
+          const cone = new THREE.Mesh(sharedConeGeo, mat);
+          const rad = (0.82 - frac * 0.42) * (0.8 + fullness * 0.35);
+          cone.scale.set(rad, 0.72 + (1 - frac) * 0.25, rad);
+          cone.position.y = 0.85 + t * 0.56;
+          cone.rotation.y = t * 0.8;
+          cone.castShadow = true;
+          cone.receiveShadow = true;
+          crown.add(cone);
+        }
+      } else {
+        // Broadleaf cozy cloud-like multi-lobe crown
+        const puffCount = Math.round(3 + fullness * 5);
+        for (let i = 0; i < puffCount; i++) {
+          const col = baseColor.clone().offsetHSL((Math.random() - 0.5) * 0.03, 0, (Math.random() - 0.4) * 0.09);
+          const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.86, flatShading: true });
+          const puff = new THREE.Mesh(sharedSphereGeo, mat);
+          const angle = (i / Math.max(1, puffCount - 1)) * Math.PI * 2 + Math.random() * 0.5;
+          const dist = i === 0 ? 0 : (0.34 + Math.random() * 0.26) * (0.75 + fullness * 0.4);
+          const rad = i === 0 ? (0.68 + fullness * 0.26) : (0.42 + Math.random() * 0.24) * (0.8 + fullness * 0.3);
+          puff.scale.set(rad, rad * 0.84, rad);
+          puff.position.set(
+            Math.cos(angle) * dist,
+            1.28 + (i === 0 ? 0.28 : (Math.random() - 0.3) * 0.42),
+            Math.sin(angle) * dist
+          );
+          puff.castShadow = true;
+          puff.receiveShadow = true;
+          crown.add(puff);
+        }
+      }
+
+      group.rotation.y = Math.random() * Math.PI * 2;
+      group.userData.crown = crown;
+      return registerProp(group, 'tree', x, z, s, 0.055);
+    }
+
+    function createBushProp(x, z, opts) {
+      const group = new THREE.Group();
+      const y = getSurfaceHeight(x, z);
+      group.position.set(x, y - 0.04, z);
+      const s = opts.size * (0.75 + Math.random() * 0.35);
+      const baseColor = new THREE.Color(opts.colour);
+
+      const lobes = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < lobes; i++) {
+        const col = baseColor.clone().offsetHSL(0, 0, (Math.random() - 0.45) * 0.08);
+        const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true });
+        const m = new THREE.Mesh(sharedSphereGeo, mat);
+        const rad = i === 0 ? 0.42 : 0.26 + Math.random() * 0.14;
+        m.scale.set(rad, rad * 0.78, rad);
+        const a = (i / lobes) * Math.PI * 2;
+        m.position.set(i === 0 ? 0 : Math.cos(a) * 0.26, rad * 0.55, i === 0 ? 0 : Math.sin(a) * 0.26);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        group.add(m);
+      }
+      return registerProp(group, 'bush', x, z, s, 0.06);
+    }
+
+    function createFlowerProp(x, z, opts) {
+      const group = new THREE.Group();
+      const y = getSurfaceHeight(x, z);
+      group.position.set(x, y - 0.02, z);
+      const s = opts.size * (0.75 + Math.random() * 0.42);
+
+      const stem = new THREE.Mesh(sharedStemGeo, stemMat);
+      stem.position.y = 0.14;
+      group.add(stem);
+
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: opts.colour,
+        emissive: opts.colour,
+        emissiveIntensity: 0.14,
+        roughness: 0.6,
+      });
+      const head = new THREE.Mesh(sharedPetalGeo, petalMat);
+      head.scale.set(1.15, 0.62, 1.15);
+      head.position.y = 0.29;
+      group.add(head);
+
+      const centerMat = new THREE.MeshStandardMaterial({ color: '#ffcf54', roughness: 0.5 });
+      const center = new THREE.Mesh(sharedPetalGeo, centerMat);
+      center.scale.set(0.45, 0.45, 0.45);
+      center.position.y = 0.34;
+      group.add(center);
+
+      return registerProp(group, 'flower', x, z, s, 0.14);
+    }
+
+    function createGrassTuftProp(x, z) {
+      const group = new THREE.Group();
+      const y = getSurfaceHeight(x, z);
+      group.position.set(x, y - 0.02, z);
+      const s = 0.75 + Math.random() * 0.55;
+      const col = new THREE.Color('#5cb563').offsetHSL((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.12);
+      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true });
+
+      const blades = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < blades; i++) {
+        const b = new THREE.Mesh(sharedBladeGeo, mat);
+        b.position.set((Math.random() - 0.5) * 0.18, 0, (Math.random() - 0.5) * 0.18);
+        b.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * Math.PI, (Math.random() - 0.5) * 0.4);
+        b.scale.y = 0.75 + Math.random() * 0.6;
+        group.add(b);
+      }
+      return registerProp(group, 'grass', x, z, s, 0.18);
+    }
+
+    function createRockProp(x, z, opts) {
+      const group = new THREE.Group();
+      const y = getSurfaceHeight(x, z);
+      group.position.set(x, y - 0.04, z);
+      const s = opts.size * (0.65 + Math.random() * 0.45);
+      const hex = rockPalette[Math.floor(Math.random() * rockPalette.length)];
+      const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, flatShading: true });
+      const rock = new THREE.Mesh(sharedSphereGeo, mat);
+      rock.scale.set(0.42 * (0.85 + Math.random() * 0.4), 0.28 * (0.75 + Math.random() * 0.4), 0.36 * (0.85 + Math.random() * 0.4));
+      rock.position.y = 0.12;
+      rock.rotation.set(Math.random() * 0.5, Math.random() * Math.PI * 2, Math.random() * 0.5);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      group.add(rock);
+      return registerProp(group, 'rock', x, z, s, 0);
+    }
+
+    function registerProp(mesh, type, x, z, targetScale, swayAmp, instant = false) {
+      mesh.scale.setScalar(instant ? targetScale : 0.001);
+      propsGroup.add(mesh);
+      const record = {
+        mesh,
+        type,
+        x,
+        z,
+        targetScale,
+        swayAmp,
+        phase: Math.random() * Math.PI * 2,
+        spawnT: instant ? 1 : 0,
+      };
+      placedProps.push(record);
+      return record;
+    }
+
+    // =========================================================================
+    // 10. GLOWING FIREFLIES & SUNLIT POLLEN PARTICLES
+    // =========================================================================
+    const FIREFLY_COUNT = 52;
+    const fireflyPositions = new Float32Array(FIREFLY_COUNT * 3);
+    const fireflyMeta = [];
+
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * (ISLAND_RADIUS * 1.12);
+      const fx = Math.cos(a) * r;
+      const fz = Math.sin(a) * r;
+      const fy = 0.9 + Math.random() * 5.2;
+      fireflyPositions[i * 3] = fx;
+      fireflyPositions[i * 3 + 1] = fy;
+      fireflyPositions[i * 3 + 2] = fz;
+      fireflyMeta.push({
+        bx: fx, by: fy, bz: fz,
+        speed: 0.4 + Math.random() * 0.7,
+        phase: Math.random() * Math.PI * 2,
+        rad: 0.45 + Math.random() * 0.85,
+      });
+    }
+
+    // Soft glowing radial particle sprite
+    const spriteCanvas = document.createElement('canvas');
+    spriteCanvas.width = 64;
+    spriteCanvas.height = 64;
+    const spCtx = spriteCanvas.getContext('2d');
+    const spGrad = spCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    spGrad.addColorStop(0, 'rgba(255, 252, 214, 1)');
+    spGrad.addColorStop(0.32, 'rgba(255, 224, 120, 0.85)');
+    spGrad.addColorStop(0.7, 'rgba(255, 198, 92, 0.22)');
+    spGrad.addColorStop(1, 'rgba(255, 198, 92, 0)');
+    spCtx.fillStyle = spGrad;
+    spCtx.fillRect(0, 0, 64, 64);
+    const fireflyTex = new THREE.CanvasTexture(spriteCanvas);
+
+    const fireflyGeo = new THREE.BufferGeometry();
+    fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPositions, 3));
+    const fireflyMat = new THREE.PointsMaterial({
+      size: 0.65,
+      map: fireflyTex,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+    islandRoot.add(fireflies);
+
+    // =========================================================================
+    // 11. UNDO HISTORY STACK (Supports both Props & Painted Masks)
+    // =========================================================================
+    const undoStack = [];
+    const MAX_UNDO = 30;
+    let activeStrokeAction = null;
+
+    function beginStrokeAction(kind) {
+      activeStrokeAction = {
+        kind,
+        addedProps: [],
+        removedProps: [],
+        prevPath: (kind === 'path' || kind === 'water' || kind === 'eraser') ? new Float32Array(pathMask) : null,
+        prevWater: (kind === 'path' || kind === 'water' || kind === 'eraser') ? new Float32Array(waterMask) : null,
+      };
+    }
+
+    function commitStrokeAction() {
+      if (!activeStrokeAction) return;
+      const a = activeStrokeAction;
+      activeStrokeAction = null;
+      const hasChange = a.addedProps.length > 0 || a.removedProps.length > 0 || a.prevPath !== null;
+      if (!hasChange) return;
+      undoStack.push(a);
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+    }
+
+    function performUndo() {
+      if (!undoStack.length) {
+        showToast('没有可撤销的操作');
+        return;
+      }
+      const action = undoStack.pop();
+      // Remove added props
+      for (const rec of action.addedProps) {
+        propsGroup.remove(rec.mesh);
+        const idx = placedProps.indexOf(rec);
+        if (idx >= 0) placedProps.splice(idx, 1);
+      }
+      // Restore removed props
+      for (const rec of action.removedProps) {
+        rec.spawnT = 0;
+        propsGroup.add(rec.mesh);
+        placedProps.push(rec);
+      }
+      // Restore terrain masks
+      if (action.prevPath) pathMask.set(action.prevPath);
+      if (action.prevWater) waterMask.set(action.prevWater);
+      if (action.prevPath || action.prevWater) rebuildSurfaceTexture();
+
+      playPlop(320, 'triangle', 0.1, 0.06);
+      showToast('已撤销上一步');
+    }
+
+    // =========================================================================
+    // 12. PRE-POPULATE COZY INITIAL FLOATING ISLAND DIORAMA
+    // =========================================================================
+    function clearIslandPropsAndMasks() {
+      for (const rec of placedProps) propsGroup.remove(rec.mesh);
+      placedProps.length = 0;
+      pathMask.fill(0);
+      waterMask.fill(0);
+      undoStack.length = 0;
+    }
+
+    function populateCozyIsland() {
+      clearIslandPropsAndMasks();
+      initGrassTint();
+      buildFloatingIslandMesh();
+
+      // 1) Paint serene pond in lower-right quadrant
+      const pondCenter = { x: 2.3, z: 1.8 };
+      paintMask(waterMask, pondCenter.x, pondCenter.z, 2.75, 1.0, 'add');
+      paintMask(waterMask, pondCenter.x + 1.15, pondCenter.z - 0.65, 1.85, 0.95, 'add');
+      paintMask(waterMask, pondCenter.x - 0.8, pondCenter.z + 0.85, 1.55, 0.9, 'add');
+
+      // 2) Paint gentle winding dirt footpath
+      const pathPts = [
+        [-6.6, 2.2], [-4.8, 1.6], [-3.0, 0.8], [-1.3, 0.2],
+        [0.0, -0.8], [0.7, -2.4], [1.4, -4.1], [2.2, -5.6]
+      ];
+      for (let i = 0; i < pathPts.length - 1; i++) {
+        const [x0, z0] = pathPts[i];
+        const [x1, z1] = pathPts[i + 1];
+        for (let t = 0; t <= 1; t += 0.15) {
+          const px = x0 + (x1 - x0) * t;
+          const pz = z0 + (z1 - z0) * t;
+          paintMask(pathMask, px, pz, 1.05, 0.92, 'add');
+        }
+      }
+      rebuildSurfaceTexture();
+
+      // 3) Place cozy clusters of pine & broadleaf trees
+      const treeSpecs = [
+        { x: -4.8, z: -3.5, kind: 'pine',      size: 1.25, leaves: '#2f7a57', fullness: 0.85 },
+        { x: -3.2, z: -4.8, kind: 'broadleaf', size: 1.12, leaves: '#5fb865', fullness: 0.82 },
+        { x: -6.2, z: -1.4, kind: 'broadleaf', size: 0.96, leaves: '#9fc959', fullness: 0.72 },
+        { x: -1.8, z: -5.4, kind: 'pine',      size: 1.05, leaves: '#2f7a57', fullness: 0.78 },
+        { x:  4.6, z: -3.4, kind: 'broadleaf', size: 1.22, leaves: '#5fb865', fullness: 0.88 },
+        { x:  5.8, z: -1.6, kind: 'pine',      size: 1.08, leaves: '#2f7a57', fullness: 0.80 },
+        { x:  3.4, z: -5.2, kind: 'broadleaf', size: 0.92, leaves: '#e88da3', fullness: 0.78 },
+        { x: -4.2, z:  4.6, kind: 'pine',      size: 1.08, leaves: '#2f7a57', fullness: 0.82 },
+        { x: -2.4, z:  5.4, kind: 'broadleaf', size: 0.95, leaves: '#9fc959', fullness: 0.75 },
+        { x:  6.4, z:  1.4, kind: 'broadleaf', size: 0.86, leaves: '#5fb865', fullness: 0.72 },
+      ];
+      for (const t of treeSpecs) {
+        if (isInsideIsland(t.x, t.z, 1.0) && !isWaterAt(t.x, t.z)) {
+          const rec = createTreeProp(t.x, t.z, t);
+          rec.spawnT = 1;
+          rec.mesh.scale.setScalar(rec.targetScale);
+        }
+      }
+
+      // 4) Place smooth gray-white rocks hugging the pond rim & cliff edges
+      const rockCoords = [
+        [0.4, 2.7], [0.8, 3.6], [1.9, 4.3], [3.5, 4.0],
+        [4.7, 2.6], [4.9, 1.1], [3.9, -0.3], [-5.2, 3.4], [-2.1, -2.5]
+      ];
+      for (const [rx, rz] of rockCoords) {
+        if (isInsideIsland(rx, rz, 0.7)) {
+          const rec = createRockProp(rx, rz, { size: 0.85 + Math.random() * 0.5 });
+          rec.spawnT = 1;
+          rec.mesh.scale.setScalar(rec.targetScale);
+        }
+      }
+
+      // 5) Place lush bushes
+      const bushCoords = [
+        [-3.4, -2.5], [-5.4, 0.4], [4.8, -1.8], [2.4, -3.5],
+        [-1.1, 4.4], [5.4, 2.8], [-3.1, 3.4], [0.2, -4.6]
+      ];
+      for (const [bx, bz] of bushCoords) {
+        if (isInsideIsland(bx, bz, 0.8) && !isWaterAt(bx, bz)) {
+          const col = BUSH_COLOURS[Math.floor(Math.random() * BUSH_COLOURS.length)].hex;
+          const rec = createBushProp(bx, bz, { size: 0.85 + Math.random() * 0.4, colour: col });
+          rec.spawnT = 1;
+          rec.mesh.scale.setScalar(rec.targetScale);
+        }
+      }
+
+      // 6) Scatter cozy wildflowers along pond edge & meadows
+      for (let i = 0; i < 42; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const dist = 1.6 + Math.random() * (ISLAND_RADIUS - 2.6);
+        const fx = Math.cos(a) * dist;
+        const fz = Math.sin(a) * dist;
+        if (!isInsideIsland(fx, fz, 0.9) || isWaterAt(fx, fz)) continue;
+        const col = FLOWER_COLOURS[i % FLOWER_COLOURS.length].hex;
+        const rec = createFlowerProp(fx, fz, { size: 0.85 + Math.random() * 0.35, colour: col });
+        rec.spawnT = 1;
+        rec.mesh.scale.setScalar(rec.targetScale);
+      }
+
+      // 7) Scatter gentle swaying grass tufts
+      for (let i = 0; i < 56; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * (ISLAND_RADIUS - 1.2);
+        const gx = Math.cos(a) * dist;
+        const gz = Math.sin(a) * dist;
+        if (!isInsideIsland(gx, gz, 0.8) || isWaterAt(gx, gz)) continue;
+        const rec = createGrassTuftProp(gx, gz);
+        rec.spawnT = 1;
+        rec.mesh.scale.setScalar(rec.targetScale);
+      }
+    }
+
+    // =========================================================================
+    // 13. INTERACTIVE RAYCASTING, PAINTING & ORBIT CONTROLS
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+
+    let isPainting = false;
+    let isOrbiting = false;
+    let lastPointer = { x: 0, y: 0 };
+    let lastPaintPos = new THREE.Vector3(999, 0, 999);
+    let lastSoundAt = 0;
+
+    function isBrushTool(id) {
+      return ['grass', 'flower', 'bush', 'tree', 'rock', 'path', 'water', 'eraser'].includes(id);
+    }
+
+    function raycastIsland(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+      if (!topMesh) return null;
+      const hits = raycaster.intersectObject(topMesh, false);
+      return hits.length ? hits[0] : null;
+    }
+
+    function applyToolAt(worldPt, isInitialClick) {
+      // Convert hit point into islandRoot local space
+      const localPt = islandRoot.worldToLocal(worldPt.clone());
+      const x = localPt.x;
+      const z = localPt.z;
+      if (!isInsideIsland(x, z, 0.45)) return;
+
+      const tool = state.activeTool;
+      const minSpacing = tool === 'tree' ? 1.55 :
+                         tool === 'bush' ? 0.95 :
+                         tool === 'rock' ? 0.82 :
+                         tool === 'flower' ? 0.55 :
+                         tool === 'grass' ? 0.55 : 0.28;
+
+      if (!isInitialClick && localPt.distanceTo(lastPaintPos) < minSpacing) return;
+      lastPaintPos.copy(localPt);
+
+      const now = performance.now();
+      const canSound = now - lastSoundAt > 70;
+
+      if (tool === 'grass') {
+        const count = Math.max(1, Math.round(2 + state.grass.density * 5));
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * state.grass.brush;
+          const gx = x + Math.cos(a) * r;
+          const gz = z + Math.sin(a) * r;
+          if (!isInsideIsland(gx, gz, 0.55) || isWaterAt(gx, gz)) continue;
+          const rec = createGrassTuftProp(gx, gz);
+          if (activeStrokeAction) activeStrokeAction.addedProps.push(rec);
+        }
+        if (canSound) { playPlop(480 + Math.random() * 120, 'sine', 0.08, 0.05); lastSoundAt = now; }
+      } else if (tool === 'flower') {
+        const count = Math.max(1, Math.round(1.5 + state.flower.brush * 1.8));
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * state.flower.brush;
+          const fx = x + Math.cos(a) * r;
+          const fz = z + Math.sin(a) * r;
+          if (!isInsideIsland(fx, fz, 0.55) || isWaterAt(fx, fz)) continue;
+          const rec = createFlowerProp(fx, fz, state.flower);
+          if (activeStrokeAction) activeStrokeAction.addedProps.push(rec);
+        }
+        if (canSound) { playPlop(620 + Math.random() * 180, 'sine', 0.1, 0.06); lastSoundAt = now; }
+      } else if (tool === 'bush') {
+        if (!isWaterAt(x, z)) {
+          const rec = createBushProp(x, z, state.bush);
+          if (activeStrokeAction) activeStrokeAction.addedProps.push(rec);
+          if (canSound) { playPlop(360 + Math.random() * 60, 'triangle', 0.11, 0.07); lastSoundAt = now; }
+        }
+      } else if (tool === 'tree') {
+        if (!isWaterAt(x, z)) {
+          const rec = createTreeProp(x, z, state.tree);
+          if (activeStrokeAction) activeStrokeAction.addedProps.push(rec);
+          if (canSound) { playPlop(270 + Math.random() * 55, 'triangle', 0.14, 0.085); lastSoundAt = now; }
+        }
+      } else if (tool === 'rock') {
+        const rec = createRockProp(x, z, state.rock);
+        if (activeStrokeAction) activeStrokeAction.addedProps.push(rec);
+        if (canSound) { playPlop(195 + Math.random() * 45, 'square', 0.07, 0.035); lastSoundAt = now; }
+      } else if (tool === 'path') {
+        paintMask(pathMask, x, z, state.path.width, 0.96, 'add');
+        paintMask(waterMask, x, z, state.path.width * 0.85, 0.9, 'erase');
+        rebuildSurfaceTexture();
+        if (canSound) { playPlop(240 + Math.random() * 40, 'sine', 0.06, 0.03); lastSoundAt = now; }
+      } else if (tool === 'water') {
+        paintMask(waterMask, x, z, state.water.width, 1.0, 'add');
+        paintMask(pathMask, x, z, state.water.width * 0.9, 0.95, 'erase');
+        rebuildSurfaceTexture();
+        // Gently clear grass/flowers submerged inside newly painted water
+        const rSub = state.water.width * 0.72;
+        for (let i = placedProps.length - 1; i >= 0; i--) {
+          const p = placedProps[i];
+          if ((p.type === 'grass' || p.type === 'flower') && Math.hypot(p.x - x, p.z - z) < rSub) {
+            propsGroup.remove(p.mesh);
+            placedProps.splice(i, 1);
+            if (activeStrokeAction) activeStrokeAction.removedProps.push(p);
+          }
+        }
+        if (canSound) { playWaterDrop(); lastSoundAt = now; }
+      } else if (tool === 'eraser') {
+        const rad = state.eraser.brush;
+        paintMask(pathMask, x, z, rad, 1.0, 'erase');
+        paintMask(waterMask, x, z, rad, 1.0, 'erase');
+        rebuildSurfaceTexture();
+        let erasedAny = false;
+        for (let i = placedProps.length - 1; i >= 0; i--) {
+          const p = placedProps[i];
+          if (Math.hypot(p.x - x, p.z - z) <= rad) {
+            propsGroup.remove(p.mesh);
+            placedProps.splice(i, 1);
+            if (activeStrokeAction) activeStrokeAction.removedProps.push(p);
+            erasedAny = true;
+          }
+        }
+        if (canSound && erasedAny) { playPlop(310, 'sine', 0.07, 0.045); lastSoundAt = now; }
+      }
+    }
+
+    // Pointer Events on Canvas
+    wrap.addEventListener('contextmenu', e => e.preventDefault());
+
+    wrap.addEventListener('pointerdown', (e) => {
+      ensureAudio();
+      lastPointer.x = e.clientX;
+      lastPointer.y = e.clientY;
+
+      const hit = raycastIsland(e.clientX, e.clientY);
+      const wantOrbit = e.button === 2 || e.button === 1 || e.altKey || !isBrushTool(state.activeTool) || !hit;
+
+      if (wantOrbit) {
+        isOrbiting = true;
+        wrap.classList.add('orbiting');
+        wrap.setPointerCapture(e.pointerId);
+      } else if (e.button === 0 && hit) {
+        isPainting = true;
+        lastPaintPos.set(999, 0, 999);
+        beginStrokeAction(state.activeTool);
+        applyToolAt(hit.point, true);
+        wrap.setPointerCapture(e.pointerId);
+      }
+    });
+
+    wrap.addEventListener('pointermove', (e) => {
+      if (isOrbiting) {
+        const dx = e.clientX - lastPointer.x;
+        const dy = e.clientY - lastPointer.y;
+        lastPointer.x = e.clientX;
+        lastPointer.y = e.clientY;
+        camState.targetTheta -= dx * 0.0068;
+        camState.targetPhi = Math.max(0.32, Math.min(1.42, camState.targetPhi - dy * 0.0058));
+        reticleGroup.visible = false;
+        return;
+      }
+
+      const hit = raycastIsland(e.clientX, e.clientY);
+      if (hit && isBrushTool(state.activeTool)) {
+        const localPt = islandRoot.worldToLocal(hit.point.clone());
+        if (isInsideIsland(localPt.x, localPt.z, 0.45)) {
+          reticleGroup.visible = true;
+          reticleGroup.position.set(localPt.x, localPt.y + 0.09, localPt.z);
+          const rad = getActiveBrushRadius();
+          reticleRing.scale.set(rad, rad, rad);
+          if (isPainting) {
+            applyToolAt(hit.point, false);
+          }
+        } else {
+          reticleGroup.visible = false;
+        }
+      } else {
+        reticleGroup.visible = false;
+      }
+    });
+
+    function endPointer(e) {
+      if (isPainting) {
+        isPainting = false;
+        commitStrokeAction();
+      }
+      if (isOrbiting) {
+        isOrbiting = false;
+        wrap.classList.remove('orbiting');
+      }
+      try { wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+
+    wrap.addEventListener('pointerup', endPointer);
+    wrap.addEventListener('pointercancel', endPointer);
+
+    wrap.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camState.targetRadius = Math.max(11.5, Math.min(44, camState.targetRadius + e.deltaY * 0.018));
+    }, { passive: false });
+
+    // =========================================================================
+    // 14. UI: 13-BUTTON TOOLBAR, PARAMETER PANELS & DIALS
+    // =========================================================================
+    const toolbarEl = document.getElementById('toolbar');
+    const panelEl   = document.getElementById('param-panel');
+    const tooltipEl = document.getElementById('tool-tooltip');
+    const toastEl   = document.getElementById('toast');
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+
+    function toggleDayNight() {
+      state.isDay = !state.isDay;
+      document.body.classList.toggle('day-mode', state.isDay);
+      playChime(state.isDay);
+      renderToolbar();
+      showToast(state.isDay ? '已切换至白昼模式 (Day)' : '已切换至星夜模式 (Night)');
+    }
+
+    function renderToolbar() {
+      toolbarEl.innerHTML = '';
+      for (const t of TOOLS) {
+        if (t.sepBefore) {
+          const sep = document.createElement('div');
+          sep.className = 'tool-sep';
+          toolbarEl.appendChild(sep);
+        }
+        const btn = document.createElement('button');
+        btn.className = 'tool-btn' + (state.activeTool === t.id ? ' active' : '');
+        btn.dataset.tool = t.id;
+        btn.setAttribute('aria-label', t.name);
+
+        let iconKey = t.id;
+        if (t.id === 'daynight') iconKey = state.isDay ? 'daynight_day' : 'daynight_night';
+
+        btn.innerHTML = `${BURST_RAYS_SVG}<svg class="icon" viewBox="0 0 24 24">${TOOL_ICONS[iconKey]}</svg>`;
+
+        btn.addEventListener('click', () => {
+          ensureAudio();
+          if (t.id === 'undo') {
+            performUndo();
+            return;
+          }
+          if (t.id === 'daynight') {
+            toggleDayNight();
+            return;
+          }
+          if (state.activeTool === t.id && !isBrushTool(t.id)) {
+            // Clicking an open utility panel toggles it closed back to previous brush
+            state.activeTool = 'flower';
+          } else {
+            state.activeTool = t.id;
+          }
+          playPlop(520, 'sine', 0.06, 0.04);
+          renderToolbar();
+          renderParamPanel();
+        });
+
+        btn.addEventListener('pointerenter', () => {
+          const rect = btn.getBoundingClientRect();
+          const label = t.id === 'daynight' ? (state.isDay ? 'Night' : 'Day') : t.name;
+          tooltipEl.innerHTML = `<span>${label}</span><span class="kbd-chip">${t.shortcut}</span>`;
+          tooltipEl.style.left = (rect.left + rect.width / 2) + 'px';
+          tooltipEl.style.top  = (rect.top - 6) + 'px';
+          tooltipEl.classList.add('show');
+        });
+        btn.addEventListener('pointerleave', () => {
+          tooltipEl.classList.remove('show');
+        });
+
+        toolbarEl.appendChild(btn);
+      }
+    }
+
+    function makeSlider(label, min, max, step, val, onChange, fmt = v => v.toFixed(1)) {
+      const g = document.createElement('div');
+      g.className = 'ctrl-group';
+      g.innerHTML = `
+        <div class="ctrl-label"><span>${label}</span><span class="ctrl-val">${fmt(val)}</span></div>
+        <input class="feral-slider" type="range" min="${min}" max="${max}" step="${step}" value="${val}" />
+      `;
+      const input = g.querySelector('input');
+      const valEl = g.querySelector('.ctrl-val');
+      input.addEventListener('input', () => {
+        const v = parseFloat(input.value);
+        valEl.textContent = fmt(v);
+        onChange(v);
+      });
+      return g;
+    }
+
+    function makeSwatches(label, items, activeHex, onPick) {
+      const g = document.createElement('div');
+      g.className = 'ctrl-group compact';
+      const lbl = document.createElement('div');
+      lbl.className = 'ctrl-label';
+      lbl.textContent = label;
+      const row = document.createElement('div');
+      row.className = 'swatch-row';
+
+      for (const item of items) {
+        const btn = document.createElement('button');
+        btn.className = 'swatch-dot' + (item.hex === activeHex ? ' active' : '');
+        btn.style.background = item.hex;
+        btn.title = item.label || item.id;
+        btn.addEventListener('click', () => {
+          onPick(item.hex);
+          row.querySelectorAll('.swatch-dot').forEach(el => el.classList.remove('active'));
+          btn.classList.add('active');
+          playPlop(580, 'sine', 0.06, 0.04);
+        });
+        row.appendChild(btn);
+      }
+      g.append(lbl, row);
+      return g;
+    }
+
+    function makeDirectionDial(angle, elev, isWind, onUpdate) {
+      const dial = document.createElement('div');
+      dial.className = 'light-dial';
+      const handle = document.createElement('div');
+      handle.className = 'dial-handle' + (isWind ? ' wind-handle' : '');
+      dial.appendChild(handle);
+
+      function positionHandle(ang, distFrac) {
+        const r = 24 * distFrac;
+        const cx = 31 + Math.cos(ang) * r;
+        const cy = 31 + Math.sin(ang) * r;
+        handle.style.left = cx + 'px';
+        handle.style.top  = cy + 'px';
+      }
+      positionHandle(angle, isWind ? 0.78 : (1 - elev * 0.65));
+
+      function updateFromPointer(e) {
+        const rect = dial.getBoundingClientRect();
+        const dx = e.clientX - (rect.left + rect.width / 2);
+        const dy = e.clientY - (rect.top + rect.height / 2);
+        const ang = Math.atan2(dy, dx);
+        const dist = Math.min(24, Math.hypot(dx, dy));
+        const frac = dist / 24;
+        positionHandle(ang, frac);
+        onUpdate(ang, Math.max(0.15, Math.min(1, 1 - frac * 0.75)));
+      }
+
+      let dragging = false;
+      dial.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        dial.setPointerCapture(e.pointerId);
+        updateFromPointer(e);
+      });
+      dial.addEventListener('pointermove', (e) => {
+        if (dragging) updateFromPointer(e);
+      });
+      dial.addEventListener('pointerup', (e) => {
+        dragging = false;
+        try { dial.releasePointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      return dial;
+    }
+
+    function renderParamPanel() {
+      panelEl.innerHTML = '';
+      const id = state.activeTool;
+
+      if (id === 'grass') {
+        panelEl.append(
+          makeSlider('Brush', 0.6, 3.2, 0.1, state.grass.brush, v => state.grass.brush = v),
+          makeSlider('Density', 0.2, 1.0, 0.05, state.grass.density, v => state.grass.density = v, v => Math.round(v * 100) + '%')
+        );
+      } else if (id === 'flower') {
+        panelEl.append(
+          makeSlider('Brush', 0.6, 3.4, 0.1, state.flower.brush, v => state.flower.brush = v),
+          makeSlider('Flower size', 0.6, 1.8, 0.05, state.flower.size, v => state.flower.size = v),
+          makeSwatches('Colour', FLOWER_COLOURS, state.flower.colour, hex => state.flower.colour = hex)
+        );
+      } else if (id === 'bush') {
+        panelEl.append(
+          makeSlider('Size', 0.6, 1.8, 0.05, state.bush.size, v => state.bush.size = v),
+          makeSwatches('Colour', BUSH_COLOURS, state.bush.colour, hex => state.bush.colour = hex)
+        );
+      } else if (id === 'tree') {
+        const kindGroup = document.createElement('div');
+        kindGroup.className = 'ctrl-group compact';
+        kindGroup.innerHTML = `<div class="ctrl-label">Kind</div><div class="swatch-row"></div>`;
+        const kRow = kindGroup.querySelector('.swatch-row');
+
+        const kinds = [
+          { id: 'broadleaf', title: '阔叶树', svg: `<circle cx="12" cy="9.5" r="4.5"/><path d="M12 14v6"/>` },
+          { id: 'pine',      title: '松树',   svg: `<path d="M12 4l5 7h-3l4 6H6l4-6H7l5-7zM12 17v3"/>` },
+        ];
+        for (const k of kinds) {
+          const b = document.createElement('button');
+          b.className = 'kind-dot' + (state.tree.kind === k.id ? ' active' : '');
+          b.title = k.title;
+          b.innerHTML = `<svg viewBox="0 0 24 24">${k.svg}</svg>`;
+          b.addEventListener('click', () => {
+            state.tree.kind = k.id;
+            kRow.querySelectorAll('.kind-dot').forEach(el => el.classList.remove('active'));
+            b.classList.add('active');
+            playPlop(540, 'sine', 0.06, 0.04);
+          });
+          kRow.appendChild(b);
+        }
+
+        panelEl.append(
+          makeSlider('Size', 0.55, 1.75, 0.05, state.tree.size, v => state.tree.size = v),
+          kindGroup,
+          makeSwatches('Leaves', TREE_LEAVES, state.tree.leaves, hex => state.tree.leaves = hex),
+          makeSlider('Fullness', 0.3, 1.0, 0.05, state.tree.fullness, v => state.tree.fullness = v, v => Math.round(v * 100) + '%')
+        );
+      } else if (id === 'rock') {
+        panelEl.append(
+          makeSlider('Size', 0.5, 2.0, 0.05, state.rock.size, v => state.rock.size = v)
+        );
+      } else if (id === 'path') {
+        panelEl.append(
+          makeSlider('Width', 0.55, 2.5, 0.05, state.path.width, v => state.path.width = v)
+        );
+      } else if (id === 'water') {
+        panelEl.append(
+          makeSlider('Width', 0.7, 3.2, 0.05, state.water.width, v => state.water.width = v)
+        );
+      } else if (id === 'eraser') {
+        panelEl.append(
+          makeSlider('Brush', 0.7, 3.4, 0.1, state.eraser.brush, v => state.eraser.brush = v)
+        );
+      } else if (id === 'light') {
+        const dialWrap = document.createElement('div');
+        dialWrap.className = 'dial-wrap';
+        const dial = makeDirectionDial(state.light.angle, state.light.elev, false, (ang, el) => {
+          state.light.angle = ang;
+          state.light.elev = el;
+        });
+
+        const slidersCol = document.createElement('div');
+        slidersCol.style.display = 'flex';
+        slidersCol.style.gap = '14px';
+        slidersCol.style.alignItems = 'center';
+        slidersCol.style.flexWrap = 'wrap';
+
+        const resetBtn = document.createElement('button');
+        resetBtn.className = 'panel-btn';
+        resetBtn.textContent = 'Reset';
+        resetBtn.addEventListener('click', () => {
+          state.light = { angle: 0.65, elev: 0.62, size: 1.0, brightness: 1.0 };
+          renderParamPanel();
+          playPlop(440, 'sine', 0.08, 0.05);
+          showToast('光源已重置');
+        });
+
+        slidersCol.append(
+          makeSlider('Size', 0.4, 2.0, 0.05, state.light.size, v => state.light.size = v),
+          makeSlider('Brightness', 0.35, 1.75, 0.05, state.light.brightness, v => state.light.brightness = v, v => Math.round(v * 100) + '%'),
+          resetBtn
+        );
+        dialWrap.append(dial, slidersCol);
+        panelEl.appendChild(dialWrap);
+      } else if (id === 'wind') {
+        const dialWrap = document.createElement('div');
+        dialWrap.className = 'dial-wrap';
+        const dial = makeDirectionDial(state.wind.angle, 0.4, true, (ang) => {
+          state.wind.angle = ang;
+        });
+        dialWrap.append(
+          dial,
+          makeSlider('Strength', 0.0, 2.0, 0.05, state.wind.strength, v => state.wind.strength = v, v => Math.round(v * 50) + '%')
+        );
+        panelEl.appendChild(dialWrap);
+      } else if (id === 'island') {
+        const btnRegen = document.createElement('button');
+        btnRegen.className = 'panel-btn';
+        btnRegen.textContent = '随机新浮空岛';
+        btnRegen.addEventListener('click', () => {
+          state.islandSeed = Math.floor(Math.random() * 9999);
+          populateCozyIsland();
+          playChime(true);
+          showToast('已生成新的治愈系浮空岛');
+        });
+
+        const btnResetCam = document.createElement('button');
+        btnResetCam.className = 'panel-btn';
+        btnResetCam.textContent = '重置视角';
+        btnResetCam.addEventListener('click', () => {
+          camState.targetTheta = Math.PI * 0.24;
+          camState.targetPhi = 1.02;
+          camState.targetRadius = 27.5;
+          playPlop(480, 'sine', 0.07, 0.05);
+        });
+
+        const btnFloat = document.createElement('button');
+        btnFloat.className = 'panel-btn';
+        btnFloat.textContent = state.floatEnabled ? '悬浮呼吸：开' : '悬浮呼吸：关';
+        btnFloat.addEventListener('click', () => {
+          state.floatEnabled = !state.floatEnabled;
+          btnFloat.textContent = state.floatEnabled ? '悬浮呼吸：开' : '悬浮呼吸：关';
+          playPlop(420, 'sine', 0.07, 0.04);
+        });
+
+        const btnClear = document.createElement('button');
+        btnClear.className = 'panel-btn danger';
+        btnClear.textContent = '清空植被';
+        btnClear.addEventListener('click', () => {
+          clearIslandPropsAndMasks();
+          rebuildSurfaceTexture();
+          playPlop(260, 'triangle', 0.1, 0.05);
+          showToast('已清空岛屿表面，可自由重新创作');
+        });
+
+        panelEl.append(btnRegen, btnResetCam, btnFloat, btnClear);
+      }
+
+      panelEl.classList.toggle('open', panelEl.children.length > 0);
+    }
+
+    // Top bar controls
+    const btnSound = document.getElementById('btn-sound');
+    const soundWave = document.getElementById('sound-wave');
+    const soundLabel = document.getElementById('sound-label');
+    btnSound.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      soundWave.style.opacity = soundEnabled ? '1' : '0.2';
+      soundLabel.textContent = soundEnabled ? '音效' : '静音';
+      if (soundEnabled) playPlop(540, 'sine', 0.08, 0.05);
+    });
+
+    const btnHelp = document.getElementById('btn-help');
+    const hintBadge = document.getElementById('hint-badge');
+    btnHelp.addEventListener('click', () => {
+      hintBadge.classList.toggle('visible');
+    });
+
+    // Keyboard Shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && k === 'z') {
+        e.preventDefault();
+        performUndo();
+        return;
+      }
+      if (k === 'd') {
+        toggleDayNight();
+        return;
+      }
+      const match = TOOLS.find(t => t.shortcut.toLowerCase() === k);
+      if (match && !match.action) {
+        state.activeTool = match.id;
+        renderToolbar();
+        renderParamPanel();
+      }
+    });
+
+    // Resize handling
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 15. MAIN ANIMATION LOOP (Spring Pop-in, Wind Sway, Water Ripples, Fireflies)
+    // =========================================================================
+    let prevTime = performance.now();
+    let waterAcc = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+      const t = now * 0.001;
+
+      // 1) Smooth Day / Night atmosphere blend
+      const targetBlend = state.isDay ? 1 : 0;
+      if (Math.abs(state.dayBlend - targetBlend) > 0.001) {
+        state.dayBlend += (targetBlend - state.dayBlend) * (1 - Math.exp(-dt * 4.5));
+        updateSkyGradient(state.dayBlend);
+      }
+      updateLighting(state.dayBlend);
+
+      // 2) Gentle floating island bobbing & orbiting underside pebbles
+      islandRoot.position.y = state.floatEnabled ? Math.sin(t * 0.95) * 0.22 : 0;
+      for (const peb of pebblesGroup.children) {
+        peb.position.y = peb.userData.baseY + Math.sin(t * 1.2 + peb.userData.phase) * 0.16;
+        peb.rotation.y += dt * 0.18;
+      }
+
+      // 3) Wind sway & elastic spring pop-in for every placed prop
+      const wx = Math.cos(state.wind.angle);
+      const wz = Math.sin(state.wind.angle);
+      const windStr = state.wind.strength;
+
+      for (let i = 0; i < placedProps.length; i++) {
+        const p = placedProps[i];
+        // Elastic spring scale-in
+        if (p.spawnT < 1) {
+          p.spawnT = Math.min(1, p.spawnT + dt * 4.2);
+          const s = p.spawnT;
+          const elastic = s === 1 ? 1 : 1 - Math.pow(2, -9 * s) * Math.cos(s * Math.PI * 2.5);
+          p.mesh.scale.setScalar(Math.max(0.001, elastic * p.targetScale));
+        }
+
+        // Organic wind sway
+        if (p.swayAmp > 0 && windStr > 0.01) {
+          const wave = Math.sin(t * (1.8 + windStr * 1.4) + p.phase + p.x * 0.35 + p.z * 0.35);
+          const bend = (0.35 + wave * 0.65) * p.swayAmp * windStr;
+          const targetObj = p.mesh.userData.crown || p.mesh;
+          targetObj.rotation.z = -wx * bend;
+          targetObj.rotation.x =  wz * bend;
+        }
+      }
+
+      // 4) Glowing fireflies (Night) -> soft golden pollen (Day)
+      const fPos = fireflyGeo.attributes.position.array;
+      for (let i = 0; i < FIREFLY_COUNT; i++) {
+        const m = fireflyMeta[i];
+        fPos[i * 3]     = m.bx + Math.sin(t * m.speed + m.phase) * m.rad + wx * Math.sin(t * 0.6 + i) * windStr * 0.5;
+        fPos[i * 3 + 1] = m.by + Math.cos(t * m.speed * 1.3 + m.phase) * 0.55;
+        fPos[i * 3 + 2] = m.bz + Math.cos(t * m.speed * 0.9 + m.phase) * m.rad + wz * Math.cos(t * 0.6 + i) * windStr * 0.5;
+      }
+      fireflyGeo.attributes.position.needsUpdate = true;
+      fireflyMat.opacity = (0.85 - state.dayBlend * 0.55) * (0.82 + 0.18 * Math.sin(t * 3.1));
+      fireflyMat.size = 0.68 - state.dayBlend * 0.32;
+
+      // 5) Water ripple animation (~24fps canvas update for silky efficiency)
+      waterAcc += dt;
+      if (waterAcc >= 0.042) {
+        waterAcc = 0;
+        updateWaterOverlay(t);
+      }
+
+      // 6) Camera & Render
+      updateCamera(dt);
+      renderer.render(scene, camera);
+    }
+
+    // Boot
+    populateCozyIsland();
+    updateWaterOverlay(0);
+    renderToolbar();
+    renderParamPanel();
+    updateCamera(1);
+    requestAnimationFrame(animate);
+  })();
+  </script>
+</body>
+</html>
