@@ -1676,7 +1676,17 @@ function buildBush(rng, o) {
   }
   return mb.build();
 }
-// 带切面的石块：岛缘的一圈和"石头"工具放出来的都是它。在略带方度的球面上取十来个点，半径带较大的扰动，求凸包：
+// 卵石（"石头"画笔放出来的）：带噪声起伏的扁球，顶面带苔。flat 是竖向压扁程度，stretch 是横向拉伸；凸起处略亮、凹处略暗
+function buildBoulder(seed, opt) {
+  const mb = new MB(), base = opt.base, moss = opt.moss, st = opt.stretch || 1, seg = opt.seg || [12, 8];
+  mb.blob([0, 0, 0], st, opt.flat, 1, seed, (d, k) => {
+    let c = base;
+    if (moss) { const m = smooth(0.25, 0.75, d[1]) * smooth(0.42, 0.66, fbm3(d[0] * 2.4 + seed, d[1] * 2.4, d[2] * 2.4 + seed, 2)); c = mix3(c, moss, m * 0.9); }
+    return scale3(c, 0.92 + (k - 1) * 5);
+  }, opt.amp, 0, 1, 0, [0, 0, 0], seg[0], seg[1]);
+  return mb.build();
+}
+// 带切面的石块：岛缘的一圈用的就是它。在略带方度的球面上取十来个点，半径带较大的扰动，求凸包：
 // 得到切面大而少、形状不规则的多面体，每个面平涂一种明暗，像原版里天然的石块。顶面偏亮、朝下的面偏暗，可以带苔
 function buildFacetRock(seed, opt) {
   const rng = makeRng((seed * 1e4) | 0), pts = [], n = opt.pts || 11, q = opt.box || 2.3;
@@ -1718,12 +1728,11 @@ const _m4 = new THREE.Matrix4(), _pv = new THREE.Vector3(), _qv = new THREE.Quat
 let shadowDirty = true, stones = null;
 
 class Stones {
-  constructor(mat, rock) {
+  constructor(mat) {
     this.meshes = []; this.rr = 0;
     for (let v = 0; v < 3; v++) {
-      const shapes = [{ flat: 0.72, stretch: 1.15, pts: 13 }, { flat: 0.58, stretch: 1.3, pts: 15 }, { flat: 0.88, stretch: 0.95, pts: 14 }];   // 圆、扁、高三种体形
-      // 和岛缘的一圈是同一种切面石块，只是顶上带苔藓
-      const g = buildFacetRock(3.1 + v * 7.7, Object.assign({ amp: 0.17, base: rock.base, top: rock.top, dark: rock.dark, moss: rock.moss }, shapes[v]));
+      const shapes = [{ amp: 0.16, flat: 0.70, stretch: 1.15 }, { amp: 0.2, flat: 0.55, stretch: 1.3 }, { amp: 0.14, flat: 0.86, stretch: 0.95 }];   // 圆、扁、高三种体形
+      const g = buildBoulder(3.1 + v * 7.7, Object.assign({ base: [0.95, 0.89, 0.89], moss: [0.62, 0.70, 0.34] }, shapes[v]));
       const m = new THREE.InstancedMesh(g, mat, STONE_CAP);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(STONE_CAP * 3).fill(1), 3);
@@ -2617,9 +2626,9 @@ systems.grass = new GrassField(GRASS_CAP);
 for (const k in systems) liveGroup.add(systems[k].mesh);
 
 const terrainMat = makeTerrainMaterial(), underMat = makePropMaterial({}), rimMat = makePropMaterial({}), waterMat = makeWaterMaterial();
-// 石块的颜色：岛缘的一圈和"石头"工具放出来的是同一种石块
-const ROCK = { base: [0.33, 0.315, 0.42], top: [0.675, 0.655, 0.80], dark: [0.12, 0.11, 0.16], moss: [0.60, 0.66, 0.24] };
-stones = new Stones(makePropMaterial({}), ROCK);
+// 岛缘那一圈切面石块的颜色
+const ROCK = { base: [0.33, 0.315, 0.42], top: [0.675, 0.655, 0.80], dark: [0.12, 0.11, 0.16] };
+stones = new Stones(makePropMaterial({}));
 for (const m of stones.meshes) liveGroup.add(m);
 
 const fireflies = new Fireflies(MOBILE ? 44 : 78, makeRng(21));
