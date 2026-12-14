@@ -478,15 +478,16 @@ vec3 groundColor(vec2 xz, vec4 spl, out float ao) {
   float n1 = fbm2(xz * 0.075);
   float nv = n2(xz * 0.33);
   float p = smoothstep(0.38, 0.68, spl.r + (nv - 0.5) * 0.3);
-  float shore = smoothstep(0.06, 0.3, spl.g) * (1.0 - smoothstep(0.5, 0.68, spl.g));
-  float bed = smoothstep(0.6, 0.92, spl.g);
+  // 岸线：水的掩码到了 0.33..0.40，地面正好跌到水面以下（见 carve）。岸上一直是草色，过了水线才是河床色，
+  // 草可以一直长到水边，不会留出一圈光秃的岸
+  float uw = sstep(0.33, 0.40, spl.g);
   vec3 grass = mix(vec3(0.19, 0.36, 0.23), vec3(0.40, 0.56, 0.31), smoothstep(0.3, 0.62, n1));
   grass = mix(grass, vec3(0.60, 0.68, 0.40), smoothstep(0.6, 0.86, n1) * 0.75);
   grass *= 0.88 + 0.24 * nv;
   vec3 path = mix(vec3(0.80, 0.52, 0.36), vec3(0.93, 0.72, 0.52), nv);
-  vec3 col = mix(grass, vec3(0.66, 0.72, 0.54), shore * (1.0 - p) * 0.8);
-  col = mix(col, path, p);
-  col = mix(col, vec3(0.17, 0.37, 0.33), bed);
+  vec3 col = mix(grass, path, p);
+  col *= 1.0 - 0.20 * sstep(0.25, 0.33, spl.g);          // 快到水边的土略深一点（湿）
+  col = mix(col, vec3(0.20, 0.42, 0.39), uw);
   ao = 1.0 - spl.b * 0.82;
   return col;
 }`;
@@ -583,7 +584,17 @@ void main() {
   float lm = max(lit.r, max(lit.g, lit.b));
   lit *= (lm <= 0.82) ? 1.0 : (0.82 + 0.14 * (1.0 - exp(-(lm - 0.82) / 0.14))) / lm;
   #endif
-  gl_FragColor = vec4(vCol * lit, 1.0);
+  vec3 alb = vCol, glow = vec3(0.0);
+#ifdef PROP_GROW
+  // 枝干上的浅色小横斑（像树皮上的皮孔）：只对偏红的枝干颜色生效
+  float barkM = step(vCol.g * 1.45, vCol.r) * step(vCol.b * 1.45, vCol.r);
+  float dash = smoothstep(0.70, 0.77, n2(vec2(vPos.y * 30.0, (vPos.x + vPos.z) * 2.5)));
+  alb = mix(alb, alb + vec3(0.34, 0.30, 0.16), barkM * dash * 0.7);
+  // 受光的绿叶再透出一点淡黄：亮部不那么饱和，像被灯光照透的黄绿色（只对绿叶生效，枝干和白花不变）
+  float grn = clamp((vCol.g - max(vCol.r, vCol.b)) * 5.0, 0.0, 1.0);
+  glow = vec3(0.26, 0.25, 0.13) * tone * sh * grn * (0.45 + 0.55 * rim);
+#endif
+  gl_FragColor = vec4(alb * lit + glow, 1.0);
 }`;
 
 // ---------- 地形顶面：读取可绘制的 splat 贴图（R 小路 G 水 B 接触阴影）
@@ -643,8 +654,8 @@ varying vec3 vLit;
 varying vec3 vSun;
 void main() {
   vec4 spl = texture2D(uSplat, splatUv(aPos.xz));
-  // 画了水的地方草让位得早一些（留出看得见的岸），小路上则只清掉路心
-  float hide = max(sstep(0.1, 0.42, spl.g), sstep(0.3, 0.62, spl.r));
+  // 到了水线（地面向下跌到水面以下的那一小段）草才让位，小路上则只清掉路心
+  float hide = max(sstep(0.31, 0.375, spl.g), sstep(0.3, 0.62, spl.r));
   float grow = sstep(aData.x, aData.x + 0.6, uClock);
   float t = position.y;
   vec2 rel = aPos.xz - uBrush.xy;
@@ -688,7 +699,7 @@ void main() {
   lp += aPos;
   float cv = aParam.w;
   vec3 tip = aCol * mix(vec3(1.25, 1.18, 0.82), vec3(1.3, 1.32, 1.0), cv);
-  vAlb = mix(aCol * 0.46, tip, tt) * (0.88 + 0.24 * cv);
+  vAlb = mix(aCol * 0.62, tip, tt) * (0.88 + 0.24 * cv);
   float ao = 1.0 - spl.b * 0.82;
   vec3 sun;
   vec3 L = sceneLight(vec3(0.0, 1.0, 0.0), aPos, sun);
@@ -760,12 +771,14 @@ const WATER_VS = `
 #include <common>
 #include <shadowmap_pars_vertex>
 varying vec3 vPos;
+varying vec3 vWorld;
 void main() {
   vec3 transformed = position;
   vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
   gl_Position = projectionMatrix * viewMatrix * worldPosition;
   vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);
   vPos = transformed;
+  vWorld = worldPosition.xyz;
   #include <shadowmap_vertex>
 }`;
 const WATER_FS = `
@@ -777,26 +790,36 @@ ${GL_SHADOW}
 uniform vec3 uWatA;
 uniform vec3 uWatB;
 uniform vec3 uWatC;
+uniform vec3 uBg;
 varying vec3 vPos;
+varying vec3 vWorld;
 void main() {
-  float m = texture2D(uSplat, splatUv(vPos.xz)).g;
-  if (m < 0.035) discard;
   vec2 uv = vPos.xz;
-  float w1 = fbm2(uv * 0.5 + vec2(uTime * 0.05, uTime * 0.035));
-  float w2 = n2(uv * 1.7 + vec2(-uTime * 0.09, uTime * 0.06) + w1 * 0.8);
-  vec2 sq = vec2(uv.x * 0.55 + uv.y * 1.9, uv.y * 0.5 - uv.x * 1.25);
-  float streak = smoothstep(0.6, 0.8, n2(sq * 1.25 + w1 * 0.9 + uTime * 0.025)) * 0.7 + smoothstep(0.68, 0.84, w2) * 0.6;
-  float depth = smoothstep(0.4, 1.0, m);
+  float m = texture2D(uSplat, splatUv(uv)).g;
+  if (m < 0.355) discard;
+  // 缓慢漂移的大块暗纹：像岸边的树影倒在水面上。细纹只做很轻的明暗起伏
+  float w1 = fbm2(uv * 0.42 + vec2(uTime * 0.025, uTime * 0.018));
+  vec2 sq = vec2(uv.x * 0.35 + uv.y * 1.5, uv.y * 0.3 - uv.x * 1.0);
+  float streak = smoothstep(0.38, 0.72, fbm2(sq + w1 * 0.7 + uTime * 0.012));
+  float fine = n2(uv * 2.2 + vec2(uTime * 0.05, -uTime * 0.04) + w1);
+  float depth = smoothstep(0.42, 0.9, m);
   vec3 col = mix(uWatA, uWatB, depth);
-  col = mix(col, uWatC, clamp(streak, 0.0, 1.0) * 0.5);
-  float foam = smoothstep(0.28, 0.38, m) * (1.0 - smoothstep(0.38, 0.47, m));
-  foam *= 0.65 + 0.35 * sin(uTime * 1.3 + uv.x * 5.0 + uv.y * 4.0 + w2 * 5.0);
-  col = mix(col, vec3(0.80, 0.93, 0.86), foam * 0.55);
+  col = mix(col, uWatB * 0.84, streak * 0.5);
+  col *= 0.97 + 0.06 * fine;
+  // 水线：对岸一侧提一条淡亮的边，近岸一侧压一条细细的暗线
+  vec2 e = vec2(0.06, 0.0);
+  vec2 inw = vec2(texture2D(uSplat, splatUv(uv + e.xy)).g - texture2D(uSplat, splatUv(uv - e.xy)).g,
+                  texture2D(uSplat, splatUv(uv + e.yx)).g - texture2D(uSplat, splatUv(uv - e.yx)).g);
+  vec2 tc = uv - cameraPosition.xz;
+  float opp = smoothstep(-0.3, 0.3, dot(normalize(inw + vec2(1e-4, 1e-4)), normalize(tc)));
+  float edge = 1.0 - smoothstep(0.37, 0.50, m);
+  col = mix(col, uWatC, edge * opp * 0.5 * (0.75 + 0.25 * w1));
+  col *= 1.0 - 0.18 * edge * (1.0 - opp);
+  vec3 V = normalize(cameraPosition - vWorld);
   float sh = sceneShadow();
   vec3 sun;
   vec3 L = sceneLight(vec3(0.0, 1.0, 0.0), vPos, sun);
-  // 水面自带一点亮度：落在光池之外的池塘也不会发闷
-  gl_FragColor = vec4(col * (L + sun * sh + 0.2), smoothstep(0.035, 0.28, m));
+  gl_FragColor = vec4(col * (L + sun * sh + 0.16), smoothstep(0.37, 0.42, m));
 }`;
 
 // ---------- 萤火虫（点精灵，加色混合）
@@ -1005,8 +1028,13 @@ splat.tex.minFilter = splat.tex.magFilter = THREE.LinearFilter;
 splat.tex.needsUpdate = true;
 U.uSplat.value = splat.tex;
 
-// 水把地面挖低：掩码越深越接近河床
-function carve(h, m) { const k = smooth(0.08, 0.75, m), bed = Math.min(h, WATER_Y - 0.55); return h + (bed - h) * k; }
+// 水把地面挖低，分三段：先缓缓降到岸沿的高度，再在 WL_A..WL_B 之间跌到水面以下，最后沉到河床。
+// 水线只由掩码决定（约 0.37，和原地势高低无关），所以草、地面颜色和水面可以按同一组掩码阈值判断"到水边了"
+const BANK = 0.10, WL_A = 0.30, WL_B = 0.40;
+function carve(h, m) {
+  const a = smooth(0.05, 0.26, m), bank = h + (BANK - h) * a, b = smooth(WL_A, WL_B, m);
+  return (bank + (WATER_Y - 0.07 - bank) * b) + (-0.48) * smooth(WL_B, 0.85, m);
+}
 
 // 软章：fn(d01) 返回 0..1 强度。erase=false 取 max 写入通道；erase=true 按强度把通道擦向 0
 function stamp(cx, cz, r, fn, ch, erase) {
@@ -1325,7 +1353,7 @@ class GrassField {
     this.cap = cap; this.n = 0;
     this.aPos = new Float32Array(cap * 3); this.aParam = new Float32Array(cap * 4); this.aData = new Float32Array(cap * 4); this.aCol = new Float32Array(cap * 3);
     const lv = [0, 0.5], pos = [], uv = [], nor = [], idx = [];
-    for (const t of lv) { const w = 0.5 * Math.pow(1 - t, 0.62); pos.push(-w, t, t * t, w, t, t * t); uv.push(0, t, 1, t); nor.push(0, 1, 0, 0, 1, 0); }
+    for (const t of lv) { const w = 0.5 * Math.pow(1 - t, 0.62) * (0.62 + 0.38 * Math.min(1, t * 4)); pos.push(-w, t, t * t, w, t, t * t); uv.push(0, t, 1, t); nor.push(0, 1, 0, 0, 1, 0); }   // 根部略窄：叶子是两头尖的柳叶形
     const tip = pos.length / 3; pos.push(0, 1, 1); uv.push(0.5, 1); nor.push(0, 1, 0);
     idx.push(0, 1, 3, 0, 3, 2, 2, 3, tip);
     const g = new THREE.InstancedBufferGeometry();
@@ -1445,21 +1473,21 @@ function buildTuft(rng) {
 }
 // 薰衣草：一小丛细长的蓝紫色花穗，每根穗子由一节节小花苞串成，根部两侧各有一个小侧苞
 function buildLavender(rng) {
-  const mb = new MB(true), O = [0, 0, 0], n = 7 + Math.floor(rng() * 3);
-  const stem = [0.30, 0.48, 0.27, 0], lo = [0.38, 0.30, 0.74, 0], hi = [0.70, 0.62, 1.0, 0];
+  const mb = new MB(true), O = [0, 0, 0], n = 10 + Math.floor(rng() * 5);
+  const stem = [0.30, 0.48, 0.28, 0], leaf = [0.34, 0.52, 0.33, 0], lo = [0.40, 0.31, 0.78, 0], hi = [0.76, 0.68, 1.0, 0];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * TAU + rng() * 0.5, len = 0.22 + rng() * 0.12;
+    mb.tube([0, 0, 0], [Math.cos(a) * len * 0.75, len * 0.65, Math.sin(a) * len * 0.75], 0.012, 0.003, 3, stem, leaf, 0, 1, 0.25, O);
+  }
   for (let i = 0; i < n; i++) {
-    const th = i / n * TAU + rng() * 0.5, d = 0.02 + rng() * 0.07, tilt = 0.06 + rng() * 0.3, L = 0.68 + rng() * 0.32, st = Math.sin(tilt), ct = Math.cos(tilt);
+    const th = i / n * TAU + rng() * 0.45, d = 0.02 + rng() * 0.08, tilt = 0.08 + rng() * 0.34, L = 0.66 + rng() * 0.36, st = Math.sin(tilt), ct = Math.cos(tilt);
     const at = f => [Math.cos(th) * (d + st * L * f), ct * L * f, Math.sin(th) * (d + st * L * f)];
-    mb.tube(at(0), at(0.2), 0.013, 0.011, 4, stem, stem, 0, 1, 0.15, O);
-    mb.tube(at(0.2), at(0.42), 0.011, 0.009, 4, stem, stem, 0, 1, 0.4, O);
-    const nb = 7, prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + 0.88 * t)), 0.6), bead = b => (b % 2 === 0 ? 0.044 : 0.025) * prof(b / nb);
+    mb.tube(at(0), at(0.24), 0.010, 0.008, 4, stem, stem, 0, 1, 0.15, O);
+    mb.tube(at(0.24), at(0.46), 0.008, 0.006, 4, stem, stem, 0, 1, 0.4, O);
+    const nb = 12, prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, 0.06 + 0.94 * t)), 0.5), bead = b => (b % 2 === 0 ? 0.019 : 0.0125) * prof(b / nb);
     for (let b = 0; b < nb; b++) {
-      const t = b / nb, c0 = mixk(lo, hi, t), c1 = mixk(lo, hi, t + 0.2);
-      mb.tube(at(0.40 + 0.6 * t), at(0.40 + 0.6 * (t + 1 / nb)), bead(b), b === nb - 1 ? 0.004 : bead(b + 1), 5, c0, c1, 0, 1, 0.5 + 0.5 * t, O);
-    }
-    for (let k = 0; k < 2; k++) {
-      const a2 = th + (k ? 1.9 : -1.6), b0 = at(0.47);
-      mb.tube(b0, [b0[0] + Math.cos(a2) * 0.05, b0[1] + 0.035, b0[2] + Math.sin(a2) * 0.05], 0.006, 0.02, 4, lo, mixk(lo, hi, 0.3), 0, 1, 0.8, O);
+      const t = b / nb, c0 = mixk(lo, hi, t), c1 = mixk(lo, hi, t + 0.12);
+      mb.tube(at(0.42 + 0.58 * t), at(0.42 + 0.58 * (t + 1 / nb)), bead(b), b === nb - 1 ? 0.003 : bead(b + 1), 4, c0, c1, 0, 1, 0.5 + 0.5 * t, O);
     }
   }
   return mb.build(0.5);
@@ -1528,12 +1556,15 @@ class MB {
     for (let i = 0; i < sides; i++) { const j = (i + 1) % sides; this.quad(A[j], A[i], B[i], B[j]); }
     return B;
   }
-  // 带噪声起伏的椭球（树冠块、卵石、草穗）
-  blob(c, rx, ry, rz, seed, colFn, amp, birth, dur, wind, pv, su, sv) {
+  // 带噪声起伏的椭球（树冠块、卵石、草穗）。axes 可选：给出 [x 轴, y 轴, z 轴] 三个单位向量时，椭球按这三个方向摆放
+  blob(c, rx, ry, rz, seed, colFn, amp, birth, dur, wind, pv, su, sv, axes) {
     su = su || 10; sv = sv || 7;
+    const A = axes || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
     const put = d => {
       const k = 1 + amp * (fbm3(d[0] * 1.7 + seed, d[1] * 1.7 + seed * 1.3, d[2] * 1.7 + seed * 0.7, 2) - 0.5) * 2;
-      return this.v(c[0] + d[0] * rx * k, c[1] + d[1] * ry * k, c[2] + d[2] * rz * k, colFn(d, k), birth, dur, wind, pv);
+      const ex = d[0] * rx * k, ey = d[1] * ry * k, ez = d[2] * rz * k;
+      return this.v(c[0] + A[0][0] * ex + A[1][0] * ey + A[2][0] * ez, c[1] + A[0][1] * ex + A[1][1] * ey + A[2][1] * ez,
+        c[2] + A[0][2] * ex + A[1][2] * ey + A[2][2] * ez, colFn(d, k), birth, dur, wind, pv);
     };
     const top = put([0, 1, 0]), rows = [];
     for (let iv = 1; iv < sv; iv++) {
@@ -1570,119 +1601,143 @@ class MB {
 
 // 四套叶色：色块颜色 + 深色/浅色两端
 const LEAF_SETS = [
-  { sw: '#3f7a3d', dk: [0.09, 0.22, 0.13], lt: [0.24, 0.44, 0.22] },
+  { sw: '#3f7a3d', dk: [0.09, 0.21, 0.17], lt: [0.40, 0.50, 0.25] },
   { sw: '#a8bf4f', dk: [0.24, 0.36, 0.11], lt: [0.56, 0.66, 0.24] },
   { sw: '#4f8a45', dk: [0.10, 0.28, 0.14], lt: [0.32, 0.56, 0.26] },
   { sw: '#c9b572', dk: [0.42, 0.32, 0.12], lt: [0.76, 0.64, 0.30] },
 ];
 const FLOWER_COLORS = [[1, 1, 1], [0.96, 0.64, 0.73], [0.62, 0.55, 0.92], [0.97, 0.84, 0.36]];
 
-// 一根羽状枝：中肋略高、两侧下折，边缘锯齿
-function addFrond(mb, y, th, L, W, drop, c0, c1, birth, dur) {
-  const pivot = [0, y, 0], cs = Math.cos(th), sn = Math.sin(th), S = 5, Ls = [], Cs = [], Rs = [];
-  for (let i = 0; i <= S; i++) {
-    const t = i / S, x = L * t;
-    const yy = y + L * 0.17 * Math.sin(PI * t) * (1 - 0.5 * t) - drop * t * t * (0.6 + 0.4 * t);
-    const col = mix3(c0, c1, Math.pow(t, 0.8));
-    if (i === S) { const v = mb.v(x * cs, yy, x * sn, col, birth, dur, 1, pivot); Ls.push(v); Cs.push(v); Rs.push(v); break; }
-    const w = W * Math.pow(1 - t, 0.7) * (i % 2 ? 0.32 : 1), dip = 0.42 * w, side = scale3(col, 0.86);
-    Ls.push(mb.v(x * cs + sn * w, yy - dip, x * sn - cs * w, side, birth, dur, 1, pivot));
-    Cs.push(mb.v(x * cs, yy, x * sn, col, birth, dur, 1, pivot));
-    Rs.push(mb.v(x * cs - sn * w, yy - dip, x * sn + cs * w, side, birth, dur, 1, pivot));
+// 一根羽状枝（针叶树）：中肋从树干伸出去，先拱起（lift 越大拱得越高）再往下垂。两侧各是一条连着的叶带，
+// 外缘长着一排朝尖端斜伸的锯齿，整根像一根羽毛。每个顶点带"沿枝条的位置"作为受风权重，风一吹枝条末端摆得最多
+function addFrond(mb, y, th, L, W, drop, c0, c1, birth, dur, lift) {
+  const pivot = [0, y, 0], cs = Math.cos(th), sn = Math.sin(th), S = 12, rib = [];
+  const at = t => {
+    const x = L * t;
+    const yy = y + x * lift * Math.sin(PI * t) * (1 - 0.4 * t) - drop * t * t * (0.5 + 0.5 * t);
+    return [x * cs, yy, x * sn];
+  };
+  const col = t => mix3(c0, c1, Math.pow(t, 0.8)), wid = t => W * Math.pow(Math.sin(PI * Math.min(1, 0.05 + 0.95 * t)), 0.65);
+  for (let i = 0; i <= S; i++) { const p = at(i / S); rib.push(mb.v(p[0], p[1], p[2], scale3(col(i / S), 0.96), birth, dur, i / S, pivot)); }
+  for (const sgn of [1, -1]) {
+    const sx = sn * sgn, sz = -cs * sgn;
+    let prevN = rib[0];
+    for (let i = 1; i < S; i++) {
+      const t = i / S, tm = (i - 0.5) / S, p = at(t), pm = at(tm), w = wid(tm), c = col(tm);
+      // 叶带的外缘：一个"缺口"和一个"齿尖"交替。齿尖朝尖端斜伸、略微下垂，一排齿尖连起来就是羽枝的轮廓
+      const n = mb.v(p[0] + sx * w * 0.66, p[1] - w * 0.26, p[2] + sz * w * 0.66, scale3(c, 0.84), birth, dur, t, pivot);
+      const tp = mb.v(pm[0] + sx * w * 1.16 + cs * L * 0.07, pm[1] - w * 0.46, pm[2] + sz * w * 1.16 + sn * L * 0.07, scale3(c, 1.10), birth, dur, tm, pivot);
+      mb.quad(rib[i - 1], rib[i], n, prevN);
+      mb.tri(prevN, tp, n);
+      prevN = n;
+    }
+    mb.tri(rib[S - 1], rib[S], prevN);                     // 最后一段收尖
   }
-  for (let i = 0; i < S; i++) { mb.quad(Ls[i], Ls[i + 1], Cs[i + 1], Cs[i]); mb.quad(Cs[i], Cs[i + 1], Rs[i + 1], Rs[i]); }
 }
-// 针叶大树：一层层下垂的羽枝自下而上依次展开
+// 针叶大树：树干上每隔一小段就是一轮下垂的羽状枝，越往下枝条越长；同一轮里枝条互相搭接，从外面看不到树干。
+// 越靠下的枝条越暗（被上面的枝条挡着光）。枝条自下而上依次展开
 function buildConifer(rng, o) {
-  const mb = new MB(), O = [0, 0, 0], H = o.height, RB = o.radius, dk = o.leaf.dk, lt = o.leaf.lt;
+  const mb = new MB(), O = [0, 0, 0], H = o.height, RB = o.radius, dk = o.leaf.dk, lt = o.leaf.lt, full = o.fullness;
   const bark = [0.40, 0.27, 0.22], bark2 = [0.30, 0.20, 0.19];
-  mb.tube([0, -0.15, 0], [0, H * 0.98, 0], H * 0.036, H * 0.008, 6, bark, bark2, 0, 0.94, 0, O);
-  const tiers = o.tiers || 12;
-  for (let i = 0; i < tiers; i++) {
-    const f = i / (tiers - 1), y = H * (0.2 + 0.75 * f);
-    const r = RB * Math.pow(1 - f, 0.9) * (0.92 + rng() * 0.12), nF = Math.max(6, Math.round(20 - 11 * f));
-    const birth = 0.16 + 0.74 * f, shade = 0.8 + 0.36 * f;
+  mb.tube([0, -0.15, 0], [0, H * 0.99, 0], H * 0.034, H * 0.006, 6, bark, bark2, 0, 0.94, 0, O);
+  const whorls = Math.max(9, Math.round(H * 4.4));
+  for (let i = 0; i < whorls; i++) {
+    const f = i / (whorls - 1), y = H * (0.13 + 0.84 * f), R = RB * Math.pow(1 - f, 0.95) * (0.94 + rng() * 0.12);
+    const nF = Math.max(5, Math.round((6 + R * 8.2) * (0.55 + 0.45 * full))), a0 = rng() * TAU, shade = 0.70 + 0.40 * f, birth = 0.12 + 0.78 * f;
     for (let k = 0; k < nF; k++) {
-      const th = (k + (i % 2) * 0.5) / nF * TAU + (rng() - 0.5) * 0.2, v = (0.9 + rng() * 0.2) * shade, L = r * (0.78 + rng() * 0.34);
-      addFrond(mb, y, th, L, r * (0.22 + rng() * 0.08), L * (0.55 - 0.25 * f), scale3(dk, v), scale3(lt, v * 1.12), birth, 0.15);
+      const th = a0 + k / nF * TAU + (rng() - 0.5) * 0.5 * TAU / nF, L = R * (0.78 + rng() * 0.34), v = shade * (0.86 + rng() * 0.28);
+      addFrond(mb, y + (rng() - 0.5) * H * 0.008, th, L, L * (0.27 + rng() * 0.07), L * (0.42 + rng() * 0.30), scale3(dk, v * 0.92), scale3(lt, v * 1.10), birth, 0.16, 0.10 + rng() * 0.12);
     }
   }
-  // 树冠：一小簇朝上的短枝，把树干顶端盖住
-  for (let k = 0; k < 12; k++) {
-    const up = k % 2 === 0;
-    addFrond(mb, H * (up ? 0.9 : 0.935), k / 12 * TAU + rng() * 0.4, H * (0.1 + rng() * 0.05), H * 0.035, -H * 0.07, scale3(dk, 1.25), scale3(lt, 1.45), up ? 0.9 : 0.93, 0.12);
+  // 树顶：一小簇朝上翘的短枝，把树干顶端裹成一个尖
+  const top = H * 0.95;
+  for (let k = 0; k < 10; k++) {
+    const th = k / 10 * TAU + rng() * 0.5, L = H * (0.05 + rng() * 0.035);
+    addFrond(mb, top - (k % 2) * H * 0.014, th, L, L * 0.34, -L * 0.22, scale3(dk, 1.14), scale3(lt, 1.38), 0.92 + (k % 2) * 0.02, 0.12, 0.95);
   }
-  return mb.build();
+  return mb.build(0.55);
 }
-// 阔叶树：枝干递归伸展，末端结出一颗颗小叶团；先长枝后长叶
+// 阔叶树：枝干递归伸展，末端结出一簇簇小叶团；先长枝后长叶
 function buildDeciduous(rng, o) {
   const mb = new MB(), H = o.height, dk = o.leaf.dk, lt = o.leaf.lt, full = o.fullness;
-  const bark = [0.55, 0.34, 0.28], bark2 = [0.42, 0.25, 0.23], ls = H * 0.045;
-  const leafBall = (p, s, birth, white) => {
-    const c = white ? [1.12, 1.11, 1.05] : mix3(dk, lt, 0.25 + 0.75 * rng());
-    if (white) s *= 0.55;                                   // 白花只是点缀，别抢了叶子
-    mb.blob(p, s * (0.85 + rng() * 0.3), s * (0.7 + rng() * 0.3), s * (0.85 + rng() * 0.3), rng() * 10, (d, k) => scale3(c, 0.78 + 0.3 * (d[1] * 0.5 + 0.5) + (k - 1) * 2), 0.12, birth, 0.2, 0.7, p, 5, 3);
+  const bark = [0.55, 0.34, 0.28], bark2 = [0.42, 0.25, 0.23], ls = H * 0.030;
+  // 一簇叶子：由三四瓣边缘不规则的小叶团凑成，中间一瓣、周围几瓣朝不同方向鼓出去，轮廓是碎的。越靠树冠上面越亮越黄
+  const leafClump = (p, s, birth, white) => {
+    const high = clamp(p[1] / (H * 0.9), 0, 1), v = 0.80 + rng() * 0.40 + 0.32 * high;
+    let lo, hi;
+    if (white) { lo = [1.08, 1.07, 1.0]; hi = [1.30, 1.29, 1.20]; s *= 0.5; }      // 白花只是点缀，别抢了叶子
+    else { lo = scale3(dk, v * 0.95); hi = mix3(scale3(lt, v * 1.18), [lt[0] * 1.3 + 0.05, lt[1] * 1.1 + 0.03, lt[2] * 0.85], 0.45); }
+    const nB = white ? 1 : 3 + (rng() < 0.5 ? 1 : 0), a0 = rng() * TAU;
+    for (let j = 0; j < nB; j++) {
+      const a = a0 + j / nB * TAU + rng() * 0.8, d = j === 0 ? 0 : s * (0.42 + rng() * 0.25);
+      const q = [p[0] + Math.cos(a) * d, p[1] + (rng() - 0.3) * s * 0.35, p[2] + Math.sin(a) * d], b = s * (j === 0 ? 0.78 : 0.52 + rng() * 0.22);
+      mb.blob(q, b * (0.9 + rng() * 0.4), b * (0.62 + rng() * 0.26), b * (0.9 + rng() * 0.4), rng() * 10,
+        (dd, k) => scale3(mix3(lo, hi, Math.pow(clamp(dd[1] * 0.5 + 0.5, 0, 1), 0.9)), 0.90 + (k - 1) * 2.0), 0.46, birth, 0.22, 0.7, p, 5, 3);
+    }
   };
   function branch(p, dir, len, rad, depth, birth, dur) {
     const p1 = add3(p, scale3(dir, len));
     mb.tube(p, p1, rad, rad * 0.64, depth < 2 ? 6 : 4, bark, bark2, birth, dur, 0, p);
     const end = birth + dur;
     if (depth >= 3) {
-      const n = Math.round((2 + rng() * 2) * (0.4 + 0.6 * full));
-      for (let i = 0; i < n; i++) leafBall(mix3(p, p1, 0.3 + 0.7 * rng()), ls * (0.8 + rng() * 0.5), end * (0.2 + 0.8 * rng()) + 0.05 + rng() * 0.2, rng() < 0.08);
-      leafBall(add3(p1, scale3(tiltDir(dir, rng() * 1.2, rng() * TAU), ls * 0.5)), ls * (1.0 + rng() * 0.4), end + 0.1 + rng() * 0.14, rng() < 0.08);
+      const n = Math.round((2.4 + rng() * 2) * (0.45 + 0.6 * full));
+      for (let i = 0; i < n; i++) leafClump(add3(mix3(p, p1, 0.2 + 0.8 * rng()), scale3(tiltDir(dir, rng() * 1.5, rng() * TAU), ls * (0.25 + rng() * 0.6))), ls * (0.85 + rng() * 0.5), end * (0.2 + 0.8 * rng()) + 0.05 + rng() * 0.2, rng() < 0.06);
+      leafClump(add3(p1, scale3(tiltDir(dir, rng() * 1.1, rng() * TAU), ls * 0.4)), ls * (1.0 + rng() * 0.4), end + 0.1 + rng() * 0.14, rng() < 0.06);
       return;
     }
     const nCh = depth === 0 ? 4 : depth === 1 ? 3 : 2, az0 = rng() * TAU;
     for (let c = 0; c < nCh; c++) {
       const along = depth === 0 ? 0.5 + 0.5 * c / (nCh - 1) : 1;
       const cd = tiltDir(dir, (depth === 0 ? 0.72 : 0.52) + rng() * 0.4, az0 + c / nCh * TAU + (rng() - 0.5) * 0.7);
-      branch(mix3(p, p1, along), cd, len * (0.58 + rng() * 0.18), rad * (depth === 0 ? 0.5 : 0.62), depth + 1, birth + dur * along, depth === 0 ? 0.16 : 0.12 - 0.01 * depth);
+      branch(mix3(p, p1, along), cd, len * (0.58 + rng() * 0.18), rad * (depth === 0 ? 0.46 : 0.58), depth + 1, birth + dur * along, depth === 0 ? 0.16 : 0.12 - 0.01 * depth);
     }
-    if (depth < 2) branch(p1, tiltDir(dir, 0.12 + rng() * 0.22, rng() * TAU), len * 0.74, rad * 0.68, depth + 1, end, 0.14 - 0.02 * depth);
-    if (depth === 2) { const n = Math.round(2 * full + 0.5); for (let i = 0; i < n; i++) leafBall(mix3(p, p1, 0.4 + 0.6 * rng()), ls * 0.85, end * rng() + 0.06 + rng() * 0.15, false); }
+    if (depth < 2) branch(p1, tiltDir(dir, 0.12 + rng() * 0.22, rng() * TAU), len * 0.74, rad * 0.64, depth + 1, end, 0.14 - 0.02 * depth);
+    if (depth === 2) { const n = Math.round(1.8 * full + 0.6); for (let i = 0; i < n; i++) leafClump(mix3(p, p1, 0.35 + 0.65 * rng()), ls * 0.95, end * rng() + 0.06 + rng() * 0.15, false); }
   }
-  branch([0, -0.05, 0], [0, 1, 0], H * 0.4, H * 0.03, 0, 0, 0.2);
+  branch([0, -0.05, 0], [0, 1, 0], H * 0.4, H * 0.026, 0, 0, 0.2);
   return mb.build();
 }
-// 灌木：由十来颗小叶团堆成，表面有起伏和细碎斑点，不是光滑的球。kind 0 = 圆润的一团，kind 1 = 摊开的一大片并点缀小白花
+// 灌木：一团毛茸茸的叶子。中间是一个暗色的芯（把缝隙填满），表面密密地铺着一小瓣一小瓣压扁的叶簇，
+// 每瓣的朝向、大小、颜色都略有不同，看上去是细碎的叶子而不是光滑的球。kind 0 = 圆润的一团，kind 1 = 摊开的一大片并点缀小白花
 function buildBush(rng, o) {
-  const mb = new MB(), O = [0, 0, 0], s = o.size, dk = o.leaf.dk, lt = o.leaf.lt, full = o.fullness, sd = rng() * 10;
-  const tint = 0.70 + 0.26 * rng();
-  const col = (d, k) => {
-    const c = mix3(dk, lt, Math.pow(clamp(d[1] * 0.5 + 0.5, 0, 1), 1.2));
-    const sp = 0.8 + 0.4 * hash3i(Math.round((d[0] + 2) * 37 + sd), Math.round((d[1] + 2) * 41), Math.round((d[2] + 2) * 53));   // 细碎的明暗斑点，像一片片小叶子
-    return scale3(c, tint * sp * (0.9 + (k - 1) * 2.5));
-  };
-  const lumps = [];
-  if (o.kind === 0) {
-    const r = s * (0.8 + 0.22 * full);
-    lumps.push([[0, r * 0.42, 0], r * 0.72, r * 0.6, r * 0.72, 0]);
-    const n = 7 + Math.round(full * 3);
-    for (let i = 0; i < n; i++) { const a = i / n * TAU + rng() * 0.5, rr = r * (0.4 + rng() * 0.18); lumps.push([[Math.cos(a) * r * 0.62, rr * 0.55, Math.sin(a) * r * 0.62], rr, rr * 0.85, rr, 0.04 + i * 0.025]); }
-    for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + rng(), rr = r * (0.36 + rng() * 0.12); lumps.push([[Math.cos(a) * r * 0.3, r * 0.62, Math.sin(a) * r * 0.3], rr, rr * 0.8, rr, 0.1 + i * 0.03]); }
-  } else {
-    const r = s * (0.6 + 0.24 * full), n = 5 + Math.round(full * 5);
-    for (let i = 0; i < n; i++) { const a = i / n * TAU + rng() * 0.6, d = i === 0 ? 0 : s * (0.55 + rng() * 0.35); lumps.push([[Math.cos(a) * d, r * 0.34, Math.sin(a) * d], r * (0.8 + rng() * 0.35), r * (0.45 + rng() * 0.15), r * (0.8 + rng() * 0.35), 0.04 * i]); }
+  const mb = new MB(), O = [0, 0, 0], s = o.size, dk = o.leaf.dk, lt = o.leaf.lt, full = o.fullness, sd = rng() * 10, spread = o.kind === 1;
+  const r = s * (0.74 + 0.24 * full) * (spread ? 1.2 : 1), ry = r * (spread ? 0.36 : 0.62), cy = ry * 0.92;
+  const leafy = (tint, warm) => (d, k) => scale3(mix3(dk, mix3(lt, [lt[0] * 1.25 + 0.05, lt[1] * 1.08 + 0.03, lt[2] * 0.85], warm), Math.pow(clamp(d[1] * 0.5 + 0.5, 0, 1), 0.85)), tint * (0.90 + (k - 1) * 1.6));
+  mb.blob([0, cy, 0], r * 0.90, ry * 0.94, r * 0.90, sd + 0.5, leafy(0.52, 0), 0.22, 0, 0.24, 0.2, O, 12, 7);   // 芯
+  // 表面的叶簇：按"黄金角"均匀铺在椭球面上，再各自抖一下
+  const n = Math.max(40, Math.round((120 + 70 * full) * Math.min(1, r / 0.55))), GA = PI * (3 - Math.sqrt(5)), lumps = [];
+  for (let i = 0; i < n; i++) {
+    const yy = 1 - (i + 0.5) / n * (spread ? 1.3 : 1.9), rr = Math.sqrt(Math.max(0, 1 - yy * yy)), a = i * GA + rng() * 0.5;
+    const nd = norm3([Math.cos(a) * rr, yy + (rng() - 0.5) * 0.12, Math.sin(a) * rr]);
+    if (nd[1] < -0.25) continue;                                         // 底下贴地的那一面不铺
+    const c = [nd[0] * r * 0.93, cy + nd[1] * ry * 0.93, nd[2] * r * 0.93], lr = r * (0.14 + rng() * 0.06) * (1 + 0.25 * clamp(nd[1], 0, 1));
+    // 叶簇扁的方向顺着表面向外的方向，像一片片贴着长出来的叶子
+    const ref = Math.abs(nd[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ax = norm3(cross3(ref, nd)), az = cross3(nd, ax);
+    mb.blob(c, lr * 1.25, lr * 0.78, lr * 1.25, sd + rng() * 3, leafy(0.68 + rng() * 0.24, 0.2 + rng() * 0.4), 0.30, 0.03 + i * 0.2 / n, 0.26, 0.3, O, 5, 3, [ax, nd, az]);
+    lumps.push([c, lr]);
   }
-  for (const L of lumps) mb.blob(L[0], L[1], L[2], L[3], sd + rng() * 3, col, 0.2, L[4], 0.26, 0.3, O, 9, 6);
-  if (o.kind === 1) {          // 小白花：一颗颗很小的白球缀在叶团表面
-    const n = 16 + Math.round(full * 18), wc = [1.3, 1.28, 1.2, 0];
-    for (let i = 0; i < n; i++) {
-      const L = lumps[rng() < 0.4 ? 0 : 1 + Math.floor(rng() * (lumps.length - 1))];
-      const d = tiltDir([0, 1, 0], rng() * 1.2, rng() * TAU);
-      mb.blob([L[0][0] + d[0] * L[1] * 1.06, L[0][1] + d[1] * L[2] * 1.06, L[0][2] + d[2] * L[3] * 1.06], 0.045, 0.045, 0.045, rng() * 10, () => wc, 0.1, L[4], 0.2, 0.5, O, 5, 3);
+  if (spread) {          // 小白花：一颗颗很小的白球缀在叶簇表面
+    const nf = Math.round(14 + full * 16), wc = [1.3, 1.28, 1.2, 0];
+    for (let i = 0; i < nf && lumps.length; i++) {
+      const L = lumps[Math.floor(rng() * lumps.length)];
+      mb.blob([L[0][0] + (rng() - 0.5) * L[1] * 1.2, L[0][1] + L[1] * 0.45, L[0][2] + (rng() - 0.5) * L[1] * 1.2], 0.045, 0.045, 0.045, rng() * 10, () => wc, 0.1, 0.12, 0.2, 0.5, O, 5, 3);
     }
   }
   return mb.build();
 }
-// 卵石（"石头"画笔放出来的）：带噪声起伏的扁球，顶面带苔。flat 是竖向压扁程度，stretch 是横向拉伸；凸起处略亮、凹处略暗
+// 卵石（"石头"画笔放出来的）：圆润的扁石。底暗顶亮，顶上盖着黄绿色的苔藓：苔藓主要在顶面，边缘跟着噪声起伏、轮廓清楚。
+// flat 是竖向压扁程度，stretch 是横向拉伸
 function buildBoulder(seed, opt) {
-  const mb = new MB(), base = opt.base, moss = opt.moss, st = opt.stretch || 1, seg = opt.seg || [12, 8];
+  const mb = new MB(), base = opt.base, moss = opt.moss, st = opt.stretch || 1, seg = opt.seg || [20, 12];
   mb.blob([0, 0, 0], st, opt.flat, 1, seed, (d, k) => {
-    let c = base;
-    if (moss) { const m = smooth(0.25, 0.75, d[1]) * smooth(0.42, 0.66, fbm3(d[0] * 2.4 + seed, d[1] * 2.4, d[2] * 2.4 + seed, 2)); c = mix3(c, moss, m * 0.9); }
-    return scale3(c, 0.92 + (k - 1) * 5);
+    const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+    let c = scale3(base, 0.62 + 0.50 * smooth(0.08, 0.96, up));
+    if (moss) {
+      const n1 = fbm3(d[0] * 2.6 + seed, d[1] * 2.6, d[2] * 2.6 + seed * 0.7, 2), mot = fbm3(d[0] * 9 + seed, d[1] * 9, d[2] * 9, 2);
+      const cap = smooth(0.50, 0.585, n1 + (up - 0.6) * 0.55);         // 越靠顶面越容易长满，侧面只剩零星几块
+      c = mix3(c, mix3(scale3(moss, 0.84), scale3(moss, 1.18), mot), cap * 0.96);
+    }
+    return scale3(c, 0.97 + (k - 1) * 1.6);
   }, opt.amp, 0, 1, 0, [0, 0, 0], seg[0], seg[1]);
   return mb.build();
 }
@@ -1731,8 +1786,8 @@ class Stones {
   constructor(mat) {
     this.meshes = []; this.rr = 0;
     for (let v = 0; v < 3; v++) {
-      const shapes = [{ amp: 0.16, flat: 0.70, stretch: 1.15 }, { amp: 0.2, flat: 0.55, stretch: 1.3 }, { amp: 0.14, flat: 0.86, stretch: 0.95 }];   // 圆、扁、高三种体形
-      const g = buildBoulder(3.1 + v * 7.7, Object.assign({ base: [0.95, 0.89, 0.89], moss: [0.62, 0.70, 0.34] }, shapes[v]));
+      const shapes = [{ amp: 0.10, flat: 0.76, stretch: 1.08 }, { amp: 0.12, flat: 0.60, stretch: 1.20 }, { amp: 0.08, flat: 0.90, stretch: 1.00 }];   // 圆、扁、高三种体形
+      const g = buildBoulder(3.1 + v * 7.7, Object.assign({ base: [0.86, 0.82, 0.95], moss: [0.60, 0.72, 0.28] }, shapes[v]));
       const m = new THREE.InstancedMesh(g, mat, STONE_CAP);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(STONE_CAP * 3).fill(1), 3);
@@ -1810,6 +1865,7 @@ function placeStones(x, z, size, born) {
     slot.m.instanceColor.setXYZ(slot.i, tint, tint * (0.97 + rng() * 0.04), tint * (0.98 + rng() * 0.05));
     slot.m.instanceColor.needsUpdate = true;
     parts.push({ slot, p: new THREE.Vector3(_pv.x, 0, _pv.z), q: _qv.clone(), s: new THREE.Vector3(rr * (0.9 + rng() * 0.2), rr * 0.74, rr * (0.9 + rng() * 0.2)), delay: i * 0.18 });
+    hideVegetation(_pv.x, _pv.z, rr * 1.05);
   }
   if (!parts.length) return null;
   return finishPlace({ type: 'stone', parts, x, z, r: maxR * 1.6 + (n > 1 ? baseR * 0.6 : 0), s: 0.5, born, dur: 0.6, done: false, removed: false });
@@ -1820,7 +1876,7 @@ function applyStone(p, t) {
   for (const part of p.parts) {
     const tt = clamp((t - part.delay) / (1 - part.delay), 0, 1), k = easeOutBack(tt), wide = 1 + 0.4 * (1 - tt);
     _sv.set(part.s.x * wide, Math.max(part.s.y * k, 1e-4), part.s.z * wide);
-    _pv.set(part.p.x, world.terrain.height(part.p.x, part.p.z) + part.s.y * (0.45 * k + 0.01), part.p.z);
+    _pv.set(part.p.x, world.terrain.height(part.p.x, part.p.z) + part.s.y * (0.52 * k + 0.02), part.p.z);
     _m4.compose(_pv, part.q, _sv);
     part.slot.m.setMatrixAt(part.slot.i, _m4);
     part.slot.m.instanceMatrix.needsUpdate = true;
@@ -1967,8 +2023,8 @@ class LeafDrift {
 // ---------- 昼夜：所有光照参数在两组预设之间过渡
 const sky = { day: 0, target: 0 };
 const PRE = {
-  night: { bg: rgb('#282947'), light: [0.50, 0.47, 0.52], ambSky: [0.30, 0.32, 0.46], ambGround: [0.10, 0.11, 0.20], pool: 0.7, elev: 0.84, watA: rgb('#6bb5aa'), watB: rgb('#236a64'), watC: rgb('#9fd6c8') },
-  day: { bg: rgb('#7b7e9d'), light: [0.60, 0.56, 0.46], ambSky: [0.56, 0.58, 0.66], ambGround: [0.34, 0.32, 0.38], pool: 0.0, elev: 1.05, watA: rgb('#9adfd2'), watB: rgb('#3a948a'), watC: rgb('#dcfff2') },
+  night: { bg: rgb('#282947'), light: [0.50, 0.47, 0.52], ambSky: [0.30, 0.32, 0.46], ambGround: [0.10, 0.11, 0.20], pool: 0.7, elev: 0.84, watA: rgb('#5e968c'), watB: rgb('#2b5856'), watC: rgb('#88b8ad') },
+  day: { bg: rgb('#7b7e9d'), light: [0.60, 0.56, 0.46], ambSky: [0.56, 0.58, 0.66], ambGround: [0.34, 0.32, 0.38], pool: 0.0, elev: 1.05, watA: rgb('#6ea89c'), watB: rgb('#346864'), watC: rgb('#9ccab9') },
 };
 const lightState = { angle: 126 * DEG, poolX: 2.2, poolZ: 0.6, poolTX: 2.2, poolTZ: 0.6 };
 const windState = { level: 0.35 };               // 风是全局常吹的，等级跟着强度滑块走
@@ -2055,7 +2111,7 @@ function addBlade(x, z, birth, lengthK) {
   const T = world.terrain;
   const cv = clamp(0.5 + (fbm2(x * 0.21 + 3.3, z * 0.21 + 8.8, 2) - 0.5) * 1.7 + (Math.random() - 0.5) * 0.6, 0, 1);
   groundGrass(x, z, _gc);    // 这片草脚下的地面颜色，预先算好带进着色器
-  return systems.grass.add(x, T.height(x, z) - 0.02, z, Math.random() < 0.5 ? 1 : -1, 0.7 + Math.random() * 0.6, (0.34 + Math.random() * 0.3) * lengthK * (0.7 + Math.random() * 0.6), cv, birth, Math.random() * 0.55, 0.055 + Math.random() * 0.04, Math.random() * TAU, _gc);
+  return systems.grass.add(x, T.height(x, z) - 0.02, z, Math.random() < 0.5 ? 1 : -1, 0.7 + Math.random() * 0.6, (0.34 + Math.random() * 0.3) * lengthK * (0.7 + Math.random() * 0.6), cv, birth, Math.random() * 0.55, 0.042 + Math.random() * 0.030, Math.random() * TAU, _gc);
 }
 function addFlower(x, z, birth, colour, k) {
   const y = world.terrain.height(x, z) - 0.01, rot = Math.random() * TAU;
@@ -2181,7 +2237,7 @@ function paintAt(x, z, r) {
     const g = systems.grass, from = g.n, n = Math.round(26 + P.grass.brush * 46), k = lerp(0.6, 1.7, P.grass.length);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU, q = Math.sqrt(Math.random()) * r, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q;
-      if (!onLand(px, pz, 0.96) || splat.sample(px, pz, 0) > 0.3 || splat.sample(px, pz, 1) > 0.3) continue;
+      if (!onLand(px, pz, 0.96) || splat.sample(px, pz, 0) > 0.3 || splat.sample(px, pz, 1) > 0.31) continue;
       const idx = addBlade(px, pz, now + Math.random() * 0.25, k);
       if (idx >= 0) action.hid.push({ sys: g, idx, prev: 0, next: g.getHide(idx) });
     }
@@ -2193,7 +2249,7 @@ function paintAt(x, z, r) {
     const from = [systems.lav.n, systems.daisy.n];
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU, q = Math.sqrt(Math.random()) * r, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q;
-      if (!onLand(px, pz, 0.95) || splat.sample(px, pz, 0) > 0.35 || splat.sample(px, pz, 1) > 0.3) continue;
+      if (!onLand(px, pz, 0.95) || splat.sample(px, pz, 0) > 0.35 || splat.sample(px, pz, 1) > 0.34) continue;
       const f = addFlower(px, pz, now + Math.random() * 0.45, P.flower.colour, k);
       if (f.i >= 0) action.hid.push({ sys: f.sys, idx: f.i, prev: 0, next: f.sys.getHide(f.i) });
     }
@@ -2202,6 +2258,27 @@ function paintAt(x, z, r) {
   }
 }
 // 橡皮擦：抹掉圈内的草、花和道具（贴图部分在 paintAt 里沿路径擦）
+function hideVegetation(x, z, r) {
+  const rr = r * r, a = action, sys = systems.grass;
+  if (!sys) return;
+  const A = sys.aPos;
+  let any = false;
+  for (let i = 0; i < sys.n; i++) {
+    const dx = A[i * 3] - x, dz = A[i * 3 + 2] - z;
+    if (dx * dx + dz * dz < rr && sys.getHide(i) > 0) { if (a) a.hid.push({ sys, idx: i, prev: sys.getHide(i), next: 0 }); sys.setHide(i, 0); any = true; }
+  }
+  if (any) sys.commit();
+}
+function underStone(x, z) {
+  for (const p of world.props) {
+    if (p.removed || p.type !== 'stone') continue;
+    for (const part of p.parts) {
+      const dx = x - part.p.x, dz = z - part.p.z, rr = Math.max(part.s.x, part.s.z) * 1.05;
+      if (dx * dx + dz * dz < rr * rr) return true;
+    }
+  }
+  return false;
+}
 function eraseAround(x, z, r) {
   const rr = r * r, a = action;
   for (const k in systems) {
@@ -2229,7 +2306,7 @@ function pruneSubmerged(a) {
     for (let i = 0; i < sys.n; i++) {
       const x = A[i * 3], z = A[i * 3 + 2];
       if (x < x0 - e || x > x1 + e || z < z0 - e || z > z1 + e || sys.getHide(i) <= 0) continue;
-      if (splat.sample(x, z, 1) > 0.5) { a.hid.push({ sys, idx: i, prev: sys.getHide(i), next: 0 }); sys.setHide(i, 0); any = true; }
+      if (splat.sample(x, z, 1) > 0.37) { a.hid.push({ sys, idx: i, prev: sys.getHide(i), next: 0 }); sys.setHide(i, 0); any = true; }
     }
     if (any) sys.commit();
   }
@@ -2251,7 +2328,7 @@ function seedGrass(rng, n, birth0, span) {
   const T = world.terrain, g = systems.grass, attempts = Math.round(n * 1.3);
   for (let i = 0; i < attempts && g.n < n; i++) {
     const th = rng() * TAU, q = Math.sqrt(rng()) * 1.02, R = T.shape.R(th) * q, x = Math.cos(th) * R, z = Math.sin(th) * R;
-    if (!onLand(x, z, 0.985) || splat.sample(x, z, 0) > 0.25 || splat.sample(x, z, 1) > 0.2) continue;
+    if (!onLand(x, z, 0.985) || splat.sample(x, z, 0) > 0.25 || splat.sample(x, z, 1) > 0.31 || underStone(x, z)) continue;
     const dn = fbm2(x * 0.17 + 21.4, z * 0.17 + 13.7, 2);
     if (rng() > 0.42 + 0.75 * dn) continue;
     addBlade(x, z, birth0 + rng() * span, 0.85 + 0.3 * dn + 0.25 * smooth(0.8, 1, q));
@@ -2272,7 +2349,7 @@ function scatter(rng, n, fn, edgeBias) {
   const T = world.terrain;
   for (let i = 0; i < n; i++) {
     const th = rng() * TAU, q = edgeBias && rng() < edgeBias ? 0.78 + rng() * 0.17 : Math.sqrt(rng()) * 0.97, R = T.shape.R(th) * q, x = Math.cos(th) * R, z = Math.sin(th) * R;
-    if (!onLand(x, z, 0.95) || splat.sample(x, z, 0) > 0.3 || splat.sample(x, z, 1) > 0.2) continue;
+    if (!onLand(x, z, 0.95) || splat.sample(x, z, 0) > 0.3 || splat.sample(x, z, 1) > 0.30) continue;
     fn(x, z, q);
   }
 }
@@ -2927,7 +3004,7 @@ canvas.classList.add('ready');
 requestAnimationFrame(tick);
 // 调试/自动化测试用的句柄；step 可手动推帧
 window.__app = {
-  state, P, cam, pick, buildIsland, defaultShape, randomShape, decorateRandom, decorateDefault, history, world, systems, sky, lightState, windState, U, ring,
+  state, P, cam, camTarget, pick, buildIsland, defaultShape, randomShape, decorateRandom, decorateDefault, history, world, systems, sky, lightState, windState, U, ring,
   get rim() { return rim; },          // 岛缘的石圈（换岛后会换成新的对象，所以用取值器）
   get fringe() { return fringe; },    // 岛缘的垂草
   step: (n, dt) => { for (let i = 0; i < n; i++) frame(dt || 1 / 60); },
